@@ -34,6 +34,7 @@ from remote_yam.providers import RepeatingRaiseLowerAdapter
 from remote_yam.robocurve_policy import OpenAIAdapter, AstraAdapter
 from remote_yam.session import HttpSessionAPI, MockSessionAPI
 from remote_yam.reactions import Reactions, EMOJIS
+from remote_yam.model_catalog import DEFAULT_ASTRA_MODEL
 
 ACTIVE = {"queued", "preparing", "running"}
 COOKIE = "__Host-yam-visitor"
@@ -51,8 +52,9 @@ def model_display_name(provider):
         if match:
             return match[1].title() + ' ' + match[2] + ('.' + match[3] if match[3] else '')
         return model or "Claude"
+    astra = re.fullmatch(r'gpt-(6[.]\d+)-astra', model)
     return {"groot": "GR00T", "molmoact2": "MolmoAct2", "dreamzero": "DreamZero", "local_raise_lower": "Built-in policy"}.get(name,
-        'Astra 6.2' if model == 'gpt-6.2-astra' else 'Astra' if not model or model == 'gpt-6-astra' else model)
+        f'Astra {astra[1]}' if astra else 'Astra' if not model or model == 'gpt-6-astra' else model)
 
 
 class RequestError(Exception):
@@ -1148,7 +1150,8 @@ class HostedRunner:
                 raise RequestError(400, 'Choose standard or fast model speed')
             if response_speed == 'fast' and not fast_provider:
                 raise RequestError(400, 'Fast mode is unavailable for this provider')
-            effort = payload.get('reasoning_effort', 'low')
+            default_astra = name == 'codex' and (model or DEFAULT_ASTRA_MODEL) == DEFAULT_ASTRA_MODEL
+            effort = payload.get('reasoning_effort', 'ultra' if default_astra else 'low')
             if name == 'codex' and effort not in ('none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'):
                 raise RequestError(400, 'Choose a supported model effort')
             if name == 'claude' and effort not in ('low', 'medium', 'high', 'xhigh', 'max'):
@@ -1252,8 +1255,8 @@ class HostedRunner:
                         provider = (MakerArmClaudeAdapter(model or CLAUDE_MODEL, **kwargs) if name == 'claude'
                                     else MakerArmAnthropicAdapter(key, model or CLAUDE_MODEL, **kwargs))
                     else:
-                        provider = (MakerArmCodexAdapter(model or 'gpt-6.2-astra', **kwargs) if name == 'codex'
-                                    else MakerArmOpenAIAdapter(key, model or 'gpt-6.2-astra', **kwargs))
+                        provider = (MakerArmCodexAdapter(model or DEFAULT_ASTRA_MODEL, **kwargs) if name == 'codex'
+                                    else MakerArmOpenAIAdapter(key, model or DEFAULT_ASTRA_MODEL, **kwargs))
                 except (RuntimeError, ValueError, KeyError) as exc:
                     raise RequestError(400, str(exc)) from None
                 provider._urlopen = request.build_opener(NoRedirect).open
@@ -1273,8 +1276,8 @@ class HostedRunner:
                         provider = (BimanualSO101ClaudeAdapter(model or CLAUDE_MODEL, **kwargs) if name == 'claude'
                                     else BimanualSO101AnthropicAdapter(key, model or CLAUDE_MODEL, **kwargs))
                     else:
-                        provider = (BimanualSO101CodexAdapter(model or 'gpt-6.2-astra', **kwargs) if name == 'codex'
-                                    else BimanualSO101OpenAIAdapter(key, model or 'gpt-6.2-astra', **kwargs))
+                        provider = (BimanualSO101CodexAdapter(model or DEFAULT_ASTRA_MODEL, **kwargs) if name == 'codex'
+                                    else BimanualSO101OpenAIAdapter(key, model or DEFAULT_ASTRA_MODEL, **kwargs))
                 except (RuntimeError, ValueError, OSError, KeyError) as exc:
                     raise RequestError(400, str(exc)) from None
                 provider._urlopen = request.build_opener(NoRedirect).open
@@ -1295,16 +1298,16 @@ class HostedRunner:
                         provider = (SO101ClaudeAdapter(model or CLAUDE_MODEL, **kwargs) if name == 'claude'
                                     else SO101AnthropicAdapter(key, model or CLAUDE_MODEL, **kwargs))
                     else:
-                        provider = (SO101CodexAdapter(model or 'gpt-6.2-astra', **kwargs) if name == 'codex'
-                                    else SO101OpenAIAdapter(key, model or 'gpt-6.2-astra', **kwargs))
+                        provider = (SO101CodexAdapter(model or DEFAULT_ASTRA_MODEL, **kwargs) if name == 'codex'
+                                    else SO101OpenAIAdapter(key, model or DEFAULT_ASTRA_MODEL, **kwargs))
                 except RuntimeError as exc:
                     raise RequestError(400, str(exc)) from None
                 provider._urlopen = request.build_opener(NoRedirect).open
             elif self.joint_counts != (6,6) and not self.provider_factory:
                 from remote_yam.joint_policy import JointPolicy, CodexJointPolicy
                 try:
-                    provider = (CodexJointPolicy(model or 'gpt-6.2-astra', joint_counts=self.joint_counts, camera_source=self.camera_source) if name == 'codex' else
-                        JointPolicy(key, model or 'gpt-6.2-astra', joint_counts=self.joint_counts, camera_source=self.camera_source))
+                    provider = (CodexJointPolicy(model or DEFAULT_ASTRA_MODEL, joint_counts=self.joint_counts, camera_source=self.camera_source) if name == 'codex' else
+                        JointPolicy(key, model or DEFAULT_ASTRA_MODEL, joint_counts=self.joint_counts, camera_source=self.camera_source))
                 except RuntimeError as exc:
                     raise RequestError(400, str(exc)) from None
                 provider._urlopen = request.build_opener(NoRedirect).open
@@ -1313,7 +1316,7 @@ class HostedRunner:
             elif name == 'codex':
                 from remote_yam.codex_policy import CodexAdapter
                 try:
-                    provider = CodexAdapter(model or 'gpt-6.2-astra', camera_source=self.camera_source,
+                    provider = CodexAdapter(model or DEFAULT_ASTRA_MODEL, camera_source=self.camera_source,
                                             recording_root=visitor.directory)
                 except RuntimeError as exc:
                     raise RequestError(400, str(exc)) from None
@@ -1333,7 +1336,7 @@ class HostedRunner:
                 provider = RepeatingRaiseLowerAdapter(cycles=3)
             else:
                 kwargs = {"camera_source": self.camera_source, "recording_root": visitor.directory}
-                provider = (OpenAIAdapter(key, model or "gpt-6.2-astra", **kwargs) if name == "openai"
+                provider = (OpenAIAdapter(key, model or DEFAULT_ASTRA_MODEL, **kwargs) if name == "openai"
                             else AstraAdapter(key, model or "astra-default", self.astra_endpoint, **kwargs))
                 provider._urlopen = request.build_opener(NoRedirect).open
             if name in {'codex', 'claude'}:

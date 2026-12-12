@@ -56,7 +56,7 @@ class CodexSetupTests(unittest.TestCase):
             ensure_codex_runtime()
             command = install.call_args.args[0]
             self.assertIn('--prefix', command)
-            self.assertIn('@openai/codex@0.154.0', command)
+            self.assertIn('@openai/codex@0.177.1', command)
             self.assertNotIn('-g', command)
         with patch('remote_yam.codex_policy.codex_status', return_value={'state':'login_required'}), \
              patch('remote_yam.codex_policy.subprocess.run') as install:

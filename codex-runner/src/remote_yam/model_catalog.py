@@ -14,7 +14,8 @@ import tempfile
 import time
 from urllib import parse, request
 
-DEFAULTS = {'openai': 'gpt-6.2-astra', 'codex': 'gpt-6.2-astra',
+DEFAULT_ASTRA_MODEL = 'gpt-6.3-astra'
+DEFAULTS = {'openai': DEFAULT_ASTRA_MODEL, 'codex': DEFAULT_ASTRA_MODEL,
             'anthropic': 'claude-opus-5-5', 'claude': 'claude-opus-5-5'}
 FABLE_5_2 = 'claude-fable-5-2'
 TIMEOUT = 15
@@ -97,7 +98,8 @@ def normalize(rows, provider):
         # Claude Code may append a context selector; Fable 5.2 already has a 1M window.
         if provider == 'claude' and identifier == FABLE_5_2 + '[1m]':
             identifier = FABLE_5_2
-        if not eligible_model(provider, identifier):
+        # Keep older run records and explicit API requests exact, but retire 6.2 from suggestions.
+        if identifier == 'gpt-6.2-astra' or not eligible_model(provider, identifier):
             continue
         label = row.get('displayName') or row.get('display_name') or row.get('display') or ('Claude Fable 5.2' if identifier == FABLE_5_2 else identifier)
         option = {'id': identifier, 'label': str(label)[:160]}

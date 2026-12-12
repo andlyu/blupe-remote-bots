@@ -10,9 +10,22 @@ from remote_yam import model_catalog as catalog
 
 
 class ModelCatalogTests(unittest.TestCase):
+    def test_astra_defaults_and_explicit_versions(self):
+        from playground import model_display_name
+        from remote_yam.codex_policy import DEFAULT_MODEL
+        self.assertEqual(DEFAULT_MODEL, 'gpt-6.3-astra')
+        for provider in ('codex', 'openai'):
+            self.assertEqual(catalog.selected_model(provider, ''), DEFAULT_MODEL)
+            choices = catalog.normalize([{'id': 'gpt-6.2-astra'}, {'id': DEFAULT_MODEL}, {'id': 'gpt-6.2-sol'}], provider)
+            self.assertEqual([row['id'] for row in choices], [DEFAULT_MODEL, 'gpt-6.2-sol'])
+            for model, label in [('gpt-6-astra', 'Astra'), ('gpt-6.2-astra', 'Astra 6.2'),
+                                 ('gpt-6.3-astra', 'Astra 6.3')]:
+                self.assertEqual(catalog.selected_model(provider, model), model)
+                self.assertEqual(model_display_name({'provider': provider, 'model': model}), label)
+
     def test_release_floors_include_future_models_without_a_release_allowlist(self):
         for provider in ('openai', 'codex'):
-            for model in ('gpt-6-astra', 'gpt-6-astra-2026-01-01', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6.1-terra',
+            for model in ('gpt-6-astra', 'gpt-6-astra-2026-01-01', 'gpt-6.2-astra', 'gpt-6.3-astra', 'gpt-6.1-sol', 'gpt-6.1-terra',
                           'gpt-6.12-sol', 'gpt-7-sol', 'gpt-7-new-family'):
                 self.assertEqual(catalog.selected_model(provider, ' ' + model + ' '), model)
             for model in ('gpt-4.1', 'gpt-5.6-sol', 'gpt-6-sol', 'gpt-6-astra-fake',
@@ -71,8 +84,8 @@ class ModelCatalogTests(unittest.TestCase):
             for provider in ('openai', 'codex'):
                 result = catalog.discover_models(provider)
                 self.assertEqual(result['source'], 'fallback')
-                self.assertEqual([row['id'] for row in result['models']], ['gpt-6.2-astra','gpt-6.1-terra'])
-                self.assertEqual(catalog.selected_model(provider, ''), 'gpt-6.2-astra')
+                self.assertEqual([row['id'] for row in result['models']], ['gpt-6.3-astra','gpt-6.1-terra'])
+                self.assertEqual(catalog.selected_model(provider, ''), 'gpt-6.3-astra')
             fetch.assert_not_called()
 
     def test_terra_discovery_retains_provider_reasoning_metadata(self):
