@@ -120,6 +120,17 @@ test('refreshing the cloud catalog leaves the hover player intact while searchin
  c.search('different task');
  assert.ok(c.cloudPreview.hides>hides,'changing the query explicitly invalidates the preview');
 });
+test('visible cloud warms the first two mapped results before the mouse enters',async()=>{
+ const c=require('./helpers/past-runs.cjs')('','cloud');
+ const entries=[{...run('ep_unmapped'),robot_id:'yam-1'}, ...['ep_first','ep_second','ep_third'].map((id,i)=>({...run(id),robot_id:'yam-1',xyz:[i,0,0]}))];
+ c.events['blupe-robot-selected']({detail:'yam-1'});c.answer(c.requests[0],entries);await c.flush();
+ assert.deepEqual(c.cloudPreview.warms,[],'a cloud below the viewport does not buffer clips');
+ c.cloudVisible(true);
+ assert.deepEqual(c.cloudPreview.warms,[['ep_first','ep_second']]);
+ assert.ok(c.cloudPreview.shows.every(([shown])=>!shown),'warming must not open the preview');
+ c.search('wave hello');c.answer(c.requests.at(-1),[entries[3]]);await c.flush();
+ assert.deepEqual(c.cloudPreview.warms.at(-1),['ep_third'],'visible search results warm as soon as their catalog arrives');
+});
 test('hosted area captions default on and an explicit toggle is remembered without fetching more runs',async()=>{
  const c=require('./helpers/past-runs.cjs')('','cloud'),choices=[];c.cloud.setAreaLabels=value=>choices.push(value);
  c.events['blupe-robot-selected']({detail:'yam-1'});c.answer(c.requests[0],[{episode_id:'ep_a',prompt:'Task',xyz:[0,0,0]}]);await c.flush();

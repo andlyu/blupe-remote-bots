@@ -666,6 +666,20 @@ function createRunLaunchGuard() {
       $('pastRunsScores').append(line);
     }
   }
+  let cloudNearViewport = false;
+  function warmCloudResults() {
+    if (!cloudNearViewport || historyView !== 'cloud') return;
+    const mapped = catalogRows.filter(run => Array.isArray(run.xyz));
+    cloudPreview?.warm?.(mapped.slice(0, 2));
+  }
+  const cloudCanvas = $('taskCloudCanvas');
+  if (cloudCanvas && typeof IntersectionObserver === 'function') {
+    const observer = new IntersectionObserver(([entry]) => {
+      cloudNearViewport = entry.isIntersecting;
+      if (!loading) warmCloudResults();
+    }, {rootMargin: '160px'});
+    observer.observe(cloudCanvas);
+  }
   function renderView() {
     const showColors = labelSource !== 'auto' || showAutoLabels;
     if ($('taskCloudShowAutoLabels')) {
@@ -782,6 +796,7 @@ function createRunLaunchGuard() {
       if (historyView === 'table') renderBlocks(data.runs);
       renderScores(data.scores);
       renderView();
+      warmCloudResults();
       window.yamRunDataChat?.scopeChanged();
       next = data.next_offset;
       $('morePastRuns').hidden = historyView === 'cloud' || next == null;
