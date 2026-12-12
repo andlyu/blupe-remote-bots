@@ -21,6 +21,20 @@ test('Table recording blocks wait for robot selection, ignore stale responses an
   row.children[0].emit('click');assert.equal(c.opened[0].id,'ep_one');
 });
 
+test('the public cloud draws the saved snapshot before replacing it with live results',async()=>{
+  const c=require('./helpers/past-runs.cjs')('','cloud',null,false,'#past-runs');
+  c.events['blupe-robot-selected']({detail:'yam-1'});
+  const bootstrap=c.requests.find(request=>request.url==='/api/run-catalog/bootstrap');
+  const live=c.requests.find(request=>request.url.startsWith('/api/run-catalog?'));
+  const saved={episode_id:'ep_saved',robot_id:'yam-1',prompt:'Saved',xyz:[0,0,0]};
+  c.answer(bootstrap,[saved]);await c.flush();
+  assert.equal(c.cloud.rows[0].episode_id,'ep_saved');
+  const latest={...saved,episode_id:'ep_live',prompt:'Live'};
+  c.answer(live,[latest]);await c.flush();
+  assert.equal(c.cloud.rows.length,1);
+  assert.equal(c.cloud.rows[0].episode_id,'ep_live');
+});
+
  test('robot switching uses browser history even with a local history function', async () => {
   const full = fs.readFileSync(path.join(__dirname, '../static/hosted.js'), 'utf8');
   const handler = full.match(/selector\.onchange = async \(\) => \{([\s\S]*?)\n      \};/)[1];

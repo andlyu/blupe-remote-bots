@@ -767,6 +767,15 @@ function createRunLaunchGuard() {
       if(value!==undefined){$('taskCloudVolume'+name).value=String(value);$('taskCloudVolume'+name+'Value').textContent=value+'%';}
     }
   }
+  function markCatalogDraw(generation, startedAt) {
+    if (!catalogTiming) return;
+    window.requestAnimationFrame(() => {
+      if (generation !== historyGeneration) return;
+      const timing = $('taskCloudCanvas').dataset, now = catalogTiming.now();
+      timing.initialMappedMs ??= String(Math.round(now));
+      timing.catalogLoadMs = String(Math.round(now - startedAt));
+    });
+  }
   async function load(reset = false) {
     if (loading || !historyRobot) return;
     const generation = historyGeneration;
@@ -785,7 +794,22 @@ function createRunLaunchGuard() {
         if (!response.ok) throw new Error('Past runs are temporarily unavailable. Select Refresh to retry.');
         return response.json();
       });
+      let currentCatalogArrived = false;
+      if (window.location?.hash === '#past-runs' && historyView === 'cloud' && !catalogRows.length &&
+          !historySearch && !historyModels.length && !libraryRobot()) {
+        fetch('/api/run-catalog/bootstrap', {cache:'no-store',signal:controller.signal}).then(response =>
+          response.ok ? response.json() : null).then(saved => {
+          if (currentCatalogArrived || generation !== historyGeneration || !saved?.runs?.some(run=>run.xyz)) return;
+          catalogRows = saved.runs;
+          cloudProjection = saved.cloud?.version || null;
+          renderView();
+          warmCloudResults();
+          $('pastRunsStatus').textContent = 'Showing saved runs while the library updates…';
+          markCatalogDraw(generation, startedAt);
+        }).catch(() => {});
+      }
       const [data] = await Promise.all([catalogRequest, window.yamRunLabels?.load()]);
+      currentCatalogArrived = true;
       if (generation !== historyGeneration) return;
       if (Array.isArray(data.models)) { historyModelChoices = data.models; renderModelFilter(); }
       if (reset) { clearBlocks(historyView === 'cloud'); catalogRows = []; }
@@ -812,12 +836,7 @@ function createRunLaunchGuard() {
         : hasRuns ? `${data.total} runs${historyView === 'table' ? ' · newest first.' : '.'}` : historyModels.length ? 'No published runs for these models. Choose another model or All models.' : 'No published runs yet.';
       if (historyView === 'cloud') {
         const drawn = data.runs.filter(run => run.xyz).length;
-        if (catalogTiming && drawn) window.requestAnimationFrame(() => {
-          if (generation !== historyGeneration) return;
-          const timing = $('taskCloudCanvas').dataset, now = catalogTiming.now();
-          timing.initialMappedMs ??= String(Math.round(now));
-          timing.catalogLoadMs = String(Math.round(now - startedAt));
-        });
+        if (drawn) markCatalogDraw(generation, startedAt);
         summary += ` ${drawn} mapped runs shown${data.sampled ? `; display limited to the newest ${data.display_limit}. Use Table to reach every run.` : '.'} Scores use all ${data.total} filtered runs.`;
         if (data.cloud?.status !== 'ready') {
           summary += data.cloud?.status === 'error' ? ' Semantic indexing unavailable; use Table. Retrying in one minute.' : ' Building semantic task coordinates in the background; use Table while it indexes.';
