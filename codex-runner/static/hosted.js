@@ -431,14 +431,16 @@ function createRunLaunchGuard() {
     while (readyMedia.size > 48) readyMedia.delete(readyMedia.keys().next().value);
   }
   const previewViews = [];
-  function stopPreview() {
+  function stopPreview(keepCloudPreview = false) {
     if (preview) preview.pause();
     preview = null;
+    if (keepCloudPreview) return;
     cloud?.clearPreview?.();
     cloudPreview?.hide();
   }
-  function clearBlocks() {
-    stopPreview(); previewViews.splice(0).forEach(dispose => dispose());
+  function clearBlocks(keepCloudPreview = false) {
+    stopPreview(keepCloudPreview);
+    previewViews.splice(0).forEach(dispose => dispose());
     $('pastRunsList').replaceChildren();
   }
   const speedButton = document.createElement('button');
@@ -752,7 +754,7 @@ function createRunLaunchGuard() {
     if (loading || !historyRobot) return;
     const generation = historyGeneration;
     loading = true; $('morePastRuns').disabled = $('refreshPastRuns').disabled = true;
-    if (reset) stopPreview();
+    if (reset) stopPreview(historyView === 'cloud');
     clearTimeout(cloudTimer);
     $('pastRunsStatus').textContent = 'Loading past runs…';
     try {
@@ -766,7 +768,7 @@ function createRunLaunchGuard() {
       const [data] = await Promise.all([catalogRequest, window.yamRunLabels?.load()]);
       if (generation !== historyGeneration) return;
       if (Array.isArray(data.models)) { historyModelChoices = data.models; renderModelFilter(); }
-      if (reset) { clearBlocks(); catalogRows = []; }
+      if (reset) { clearBlocks(historyView === 'cloud'); catalogRows = []; }
       for (const run of data.runs) {
         rememberMedia(run);
         const cached = readyMedia.get(mediaKey(run));

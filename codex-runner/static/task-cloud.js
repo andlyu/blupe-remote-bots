@@ -266,6 +266,7 @@
   function create(canvas, focusText, onSelect, onPreview = () => {}, onWarm = () => {}, onAreaChange = () => {}, captionRoot = null) {
     const ctx = canvas.getContext('2d');
     let rows = [], points = [], yaw = -.3, pitch = .2, magnification = 1, focused = 0, selected = '', hover = null;
+    let previewedRun = null;
     let frame = null, moved = false, last = null, lastDistance = 0, hitCycle = 0, lastHits = '';
     let highlight = 'none', regionData = null, showAreaLabels=false, showOutcomeColors=true;
     let captionBoxes=[], pressedCaption=null, captionContext='';
@@ -650,7 +651,10 @@
       if(volume && badgeBounds && x>=badgeBounds.x && x<=badgeBounds.x+badgeBounds.w && y>=badgeBounds.y && y<=badgeBounds.y+badgeBounds.h)return [];
       return points.filter(p=>Math.hypot(p.x-x,p.y-y)<13).sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y));
     }
-    function preview(point) {onPreview(point?.run || null, point ? {x:point.x,y:point.y,width:canvas.clientWidth,height:canvas.clientHeight,input:point.input || 'mouse'} : null);}
+    function preview(point) {
+      previewedRun = point?.run || null;
+      onPreview(previewedRun, point ? {x:point.x,y:point.y,width:canvas.clientWidth,height:canvas.clientHeight,input:point.input || 'mouse'} : null);
+    }
     function clearPreview() {cancelAim();aimEnabled=false;hover=null;preview(null);}
     function previewFocused() {if(brush || volumeDrag || pointers.size)return;const point=points.find(p=>p.run===rows[focused]);hover=point?.run.episode_id;onWarm([rows[focused],rows[(focused+1)%rows.length]].filter(Boolean));preview(point);schedule();}
     function zoom(factor) {captionBoxes=[];clearPreview();dropAreaBox();magnification=Math.max(.4,Math.min(8,magnification*factor));schedule();}
@@ -753,12 +757,25 @@
     });
     if(typeof ResizeObserver!=='undefined') new ResizeObserver(()=>{captionBoxes=[];clearPreview();dropAreaBox();schedule();}).observe(canvas);
     return {setRuns(next,id,version) {
-        if(version && projectionVersion && version!==projectionVersion)clearArea();
+        const projectionChanged = version && projectionVersion && version !== projectionVersion;
+        const retainedPreview = !projectionChanged && previewedRun && validPosition(previewedRun) && next.find(run =>
+          runKey(run) === runKey(previewedRun) && validPosition(run) &&
+          run.xyz.every((coordinate, axis) => coordinate === previewedRun.xyz[axis]));
+        if(projectionChanged) clearArea();
         if(version)projectionVersion=version;
         canvas.dataset.mapVersion=projectionVersion || "";
         const context=next.map(run=>[runKey(run),run.label_source,outcome(run),run.xyz?.join(','),run.prompt].join(':')).sort().join('|');
         if(context!==captionContext){captionContext=context;dismissedCaptions.clear();for(const card of captionNodes.values())card.remove();captionNodes.clear();}
-        captionBoxes=[];clearPreview();const robot=next.find(validPosition)?.robot_id;if(robot!==undefined && areaRobot!==undefined && robot!==areaRobot){areaKeys.clear();areaApplied=false;boxVisible=true;volume=null;handles=[];}if(robot!==undefined)areaRobot=robot;rows=next;regionData=null;brush=volumeDrag=null;refreshArea();selected=rows.some(run=>run.episode_id===id) ? id : '';focused=Math.max(0,rows.findIndex(run=>run.episode_id===selected));focus(rows[focused]);schedule();},
+        captionBoxes=[];
+        if (retainedPreview) previewedRun = retainedPreview;
+        else clearPreview();
+        const robot=next.find(validPosition)?.robot_id;
+        if(robot!==undefined && areaRobot!==undefined && robot!==areaRobot){areaKeys.clear();areaApplied=false;boxVisible=true;volume=null;handles=[];}
+        if(robot!==undefined)areaRobot=robot;
+        rows=next;regionData=null;brush=volumeDrag=null;refreshArea();
+        selected=rows.some(run=>run.episode_id===id) ? id : '';
+        focused=Math.max(0,rows.findIndex(run=>run.episode_id===selected));
+        focus(retainedPreview || rows[focused]);schedule();},
       setBoxVisible,getSelectedRuns() {return areaApplied ? rows.filter(run=>areaKeys.has(runKey(run))) : [];},
       setOutcomeColors(enabled) {showOutcomeColors=!!enabled;captionBoxes=[];schedule();},
       setAreaLabels(enabled) {captionBoxes=[];if(enabled && !showAreaLabels)dismissedCaptions.clear();showAreaLabels=!!enabled;schedule();},
