@@ -49,7 +49,7 @@ For more prompt ideas, browse the [Meta-World benchmark tasks](https://metaworld
 
 ## 3. Submit a website that runs your method
 
-Submit a link to a working website where another participant can inspect the scene, enter a prompt, and click **Run** to launch your method on the physical arms at **Jetson** or **RoboHouse**. Show the live run and its replay on the site. BluPe already dispatches runs and matches replays to episode IDs. [Existing adapter](https://github.com/andlyu/blupe-challenge-game/blob/main/game/blupe.mjs)
+Submit a link to a working website where another participant can inspect the scene, enter a prompt, and click **Run** to launch your method on the physical arms at **Jetson** or **RoboHouse**. Show the live run and its replay on the site. BluPe already dispatches runs and matches replays to episode IDs. [BluPe Integration Harness](https://github.com/andlyu/blupe-remote-bots/tree/codex/hackathon-agentic-harness/codex-runner/integration-harness)
 
 ## 4. Blind comparison and judging rubric
 
