@@ -278,6 +278,21 @@ test('pointer and keyboard previews track the point, clear on exit/drag/reset, a
  c.cloud.setRuns([]);assert.equal(c.previews.at(-1).run,null);
 });
 
+test('a catalog refresh preserves a stationary mouse preview for the same mapped run',()=>{
+ const c=setup(),run={episode_id:'ep_hover',robot_id:'yam-1',prompt:'Hover task',xyz:[0,0,0]};
+ c.cloud.setRuns([run],null,'projection-1');c.draw();
+ const point=c.project(c.offset(run.episode_id),-.3,.2,1,1000,540);
+ c.events.pointermove({clientX:point.x,clientY:point.y,pointerType:'mouse',pointerId:1});
+ assert.equal(c.previews.at(-1).run,run);
+ const previewCount=c.previews.length;
+ const updated={...run,xyz:run.xyz.slice()};
+ c.cloud.setRuns([{...run,episode_id:'ep_new',xyz:[.6,.6,.6]},updated],null,'projection-1');c.draw();
+ assert.equal(c.previews.length,previewCount,'refresh must not interrupt or restart current playback');
+ assert.match(c.focused.textContent,/ep_hover/);
+ c.cloud.setRuns([updated],null,'projection-2');c.draw();
+ assert.equal(c.previews.at(-1).run,null,'a changed projection invalidates the hovered position');
+});
+
 function captionFixture(interactive=false) {
  const c=setup(run=>run.testOutcome,interactive),rows=[
   {episode_id:'left',robot_id:'yam-1',prompt:'Left failed task',xyz:[-.03,0,0],testOutcome:'Failure'},

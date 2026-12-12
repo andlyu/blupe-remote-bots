@@ -106,6 +106,20 @@ test('ready catalog hints start media immediately without a hover-detail request
  assert.equal(c.loads.length,0);assert.equal(c.videos[0].src,detail('ep_a').video_url);assert.equal(c.videos[0].plays,1);
  assert.equal(c.layouts[0].layout,'observer-focus');
 });
+
+test('refreshing the cloud catalog leaves the hover player intact while searching clears it',async()=>{
+ const c=require('./helpers/past-runs.cjs')('','cloud');
+ const run={episode_id:'ep_hover',robot_id:'yam-1',prompt:'Hover task',xyz:[0,0,0]};
+ c.events['blupe-robot-selected']({detail:'yam-1'});c.answer(c.requests[0],[run]);await c.flush();
+ c.cloud.preview(run,{x:120,y:140});
+ const hides=c.cloudPreview.hides;
+ c.window.yamReplayHistory.refresh();
+ assert.equal(c.cloudPreview.hides,hides,'refresh must not stop a playing preview');
+ c.answer(c.requests[1],[{...run}]);await c.flush();
+ assert.equal(c.cloudPreview.hides,hides,'rendering refreshed data must not drop the player');
+ c.search('different task');
+ assert.ok(c.cloudPreview.hides>hides,'changing the query explicitly invalidates the preview');
+});
 test('hosted area captions default on and an explicit toggle is remembered without fetching more runs',async()=>{
  const c=require('./helpers/past-runs.cjs')('','cloud'),choices=[];c.cloud.setAreaLabels=value=>choices.push(value);
  c.events['blupe-robot-selected']({detail:'yam-1'});c.answer(c.requests[0],[{episode_id:'ep_a',prompt:'Task',xyz:[0,0,0]}]);await c.flush();
