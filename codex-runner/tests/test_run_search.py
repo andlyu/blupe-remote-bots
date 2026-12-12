@@ -73,6 +73,9 @@ class RunSearchTests(unittest.TestCase):
         def offline(path):
             raise OSError('offline')
         catalog.reader = offline
+        catalog.page(metadata=True)
+        catalog._refresh_thread.join(2)
+        self.assertFalse(catalog._refresh_thread.is_alive())
         stale = catalog.page(query='pen', robot_id='yam-1')
         self.assertTrue(stale['stale'])
         self.assertEqual(stale['total'], 15)
