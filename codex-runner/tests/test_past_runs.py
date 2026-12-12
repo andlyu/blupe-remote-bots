@@ -1,6 +1,8 @@
+import io
 import json
 import unittest
-from remote_yam.past_runs import PastRuns, RunNames, run_result
+from unittest.mock import patch
+from remote_yam.past_runs import PastRuns, RunNames, fetch, run_result
 import tempfile
 from pathlib import Path
 
@@ -124,6 +126,21 @@ class PastRunsTests(unittest.TestCase):
         self.assertTrue(catalog.page()['stale'])
 
 class ViewingFirstTests(unittest.TestCase):
+    def test_grown_viewing_index_can_load_without_raising_other_archive_limits(self):
+        row = {'episode_id': 'ep_large_index', 'started_at': 1,
+               'preview': {'speed': 10, 'duration_s': 2}}
+        large_index = b' ' * (18 * 1024 * 1024) + json.dumps(row).encode()
+
+        def open_archive(url, timeout):
+            return io.BytesIO(large_index if url.endswith('meta/blupe_viewing.jsonl') else b'')
+
+        with patch('remote_yam.past_runs.urlopen', side_effect=open_archive):
+            item = PastRuns().page(metadata=True)['runs'][0]
+            self.assertIn('/viewing/ep_large_index.mp4', item['preview']['video_url'])
+        with patch('remote_yam.past_runs.urlopen', return_value=io.BytesIO(large_index)):
+            with self.assertRaisesRegex(ValueError, 'Public catalog is too large'):
+                fetch('meta/episodes.jsonl')
+
     def test_catalog_hints_use_only_ready_index_media_without_episode_fetches(self):
         reads = []
         viewing = {'episode_id':'ep_ready', 'started_at':2, 'task':'Move block',

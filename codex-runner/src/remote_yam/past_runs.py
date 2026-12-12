@@ -449,9 +449,11 @@ class RunNames:
 
 
 def fetch(path):
+    # The viewing index includes detailed video metadata for every published preview.
+    limit = (32 if path == 'meta/blupe_viewing.jsonl' else 8) * 1024 * 1024
     with urlopen(BASE + path, timeout=8) as response:
-        body = response.read(8 * 1024 * 1024 + 1)
-    if len(body) > 8 * 1024 * 1024:
+        body = response.read(limit + 1)
+    if len(body) > limit:
         raise ValueError('Public catalog is too large')
     return body.decode()
 
