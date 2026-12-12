@@ -284,7 +284,10 @@ class HostedRunner:
         self.operator_status_origin = operator_status_origin
         from remote_yam.past_runs import PastRuns
         from remote_yam.run_history import run_models
-        self.past_runs = PastRuns(robot_id=None, model_reader=lambda: run_models(self.submission_log.path))
+        archive_state = os.environ.get('YAM_RUN_NAMES_DATABASE')
+        archive_cache = Path(archive_state).with_name('public-archive-catalog.json.gz') if archive_state else None
+        self.past_runs = PastRuns(robot_id=None, model_reader=lambda: run_models(self.submission_log.path),
+                                  cache_path=archive_cache)
         if os.environ.get('YAM_PUBLIC_RUN_SOURCES'):
             from remote_yam.integration_runs import IntegrationRuns
             self.past_runs = IntegrationRuns(self.past_runs, json.loads(os.environ['YAM_PUBLIC_RUN_SOURCES']))

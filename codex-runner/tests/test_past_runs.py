@@ -307,6 +307,30 @@ class CatalogConcurrencyTests(unittest.TestCase):
         catalog._refresh_thread.join(2)
         self.assertEqual([row['episode_id'] for row in catalog.page(metadata=True)['runs']], ['ep_new'])
 
+    def test_recent_disk_snapshot_serves_first_request_without_archive_io(self):
+        def reader(path):
+            if path == 'meta/blupe_viewing.jsonl':
+                return json.dumps({'episode_id': 'ep_saved', 'started_at': 5, 'task': 'Wave',
+                                   'preview': {'speed': 10, 'duration_s': 2}})
+            return ''
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'archive.json.gz'
+            original = PastRuns(reader, cache_path=path)
+            original.page(metadata=True)
+            original.updated = 0
+            original.page(metadata=True)
+            original._refresh_thread.join(2)
+            self.assertTrue(path.is_file())
+
+            def offline(path):
+                self.fail(f'Saved catalog must load without reading {path}')
+
+            restarted = PastRuns(offline, cache_path=path)
+            row = restarted.page(metadata=True)['runs'][0]
+            self.assertEqual(row['episode_id'], 'ep_saved')
+            self.assertIn('/viewing/ep_saved.mp4', row['preview']['video_url'])
+
     def test_slow_replay_does_not_block_eight_cached_catalog_reads(self):
         import threading
         from concurrent.futures import ThreadPoolExecutor,wait

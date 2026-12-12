@@ -12,6 +12,7 @@ test('Table recording blocks wait for robot selection, ignore stale responses an
   assert.doesNotMatch(c.requests[0].url,/[?&]robot_id=/);
   assert.match(c.nodes.get('datasetViewer').src,/Public-MakerMods-SO101-runs/);
   c.events['blupe-robot-selected']({detail:'so101'});
+  assert.equal(c.requests[0].options.signal.aborted, true, 'a new robot cancels the superseded catalog request');
   c.answer(c.requests[0],[],100,101); await c.flush();
   assert.equal(c.nodes.get('pastRunsStatus').textContent,'Loading past runs…');
   const run={episode_id:'ep_one',prompt:'Move block',started_at:1,model:'M'};

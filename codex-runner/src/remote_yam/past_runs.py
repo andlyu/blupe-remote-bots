@@ -1,10 +1,12 @@
 """Read-only, bounded public dataset catalog. No visitor artifacts or credentials."""
 from concurrent.futures import ThreadPoolExecutor
+import gzip
 import json
 import math
 import re
 import sqlite3
 from pathlib import Path
+import tempfile
 import threading
 import time
 from urllib.request import urlopen
@@ -459,10 +461,11 @@ def fetch(path):
 
 
 class PastRuns:
-    def __init__(self, reader=fetch, *, robot_id="yam-1", model_reader=None):
+    def __init__(self, reader=fetch, *, robot_id="yam-1", model_reader=None, cache_path=None):
         self.robot_id = robot_id
         self.reader = reader
         self.model_reader = model_reader
+        self.cache_path = Path(cache_path) if cache_path else None
         self.lock = threading.Lock()
         self.rows = None
         self.updated = 0
@@ -479,6 +482,43 @@ class PastRuns:
             raise ValueError('Invalid episode ID')
         rows = self.page(episode_id=episode_id)['runs']
         return rows[0] if rows else None
+
+    def _load_cached_archive(self):
+        if self.cache_path is None:
+            return None
+        try:
+            limit = 40 * 1024 * 1024
+            with gzip.open(self.cache_path, 'rb') as file:
+                body = file.read(limit + 1)
+            if len(body) > limit:
+                return None
+            cache = json.loads(body)
+            age = time.time() - cache['saved_at']
+            rows, viewing = cache['rows'], cache['viewing']
+            if (cache.get('version') != 1 or cache.get('robot_id') != self.robot_id
+                    or not 0 <= age <= 300 or not isinstance(rows, list) or not isinstance(viewing, dict)):
+                return None
+            return rows, viewing, time.monotonic() - age
+        except (OSError, EOFError, ValueError, KeyError, TypeError):
+            return None
+
+    def _save_cached_archive(self, rows, viewing):
+        if self.cache_path is None:
+            return
+        temp = None
+        try:
+            cache = {'version': 1, 'robot_id': self.robot_id, 'saved_at': time.time(),
+                     'rows': rows, 'viewing': viewing}
+            body = gzip.compress(json.dumps(cache, separators=(',', ':')).encode(), compresslevel=1)
+            with tempfile.NamedTemporaryFile(dir=self.cache_path.parent, delete=False) as file:
+                temp = Path(file.name)
+                file.write(body)
+            temp.replace(self.cache_path)
+        except OSError:
+            pass  # An unavailable disk cache never blocks the in-memory catalog.
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
 
     def _read_index(self, path):
         return [json.loads(line) for line in self.reader(path).splitlines() if line]
@@ -539,13 +579,21 @@ class PastRuns:
                 self.rows, self.viewing = rows, viewing
                 self.stale = False
                 self.updated = time.monotonic()
+            self._save_cached_archive(rows, viewing)
 
     def page(self, offset=0, *, episode_id=None, episode_ids=None, robot_id=None, model='', query='', metadata=False, models=None):
         with self.lock:
             if self.rows is None:
-                self.rows, self.viewing = self._load_archive(self.viewing)
-                self.updated = time.monotonic()
-            elif time.monotonic() - self.updated > (5 if self.stale else 60):
+                cached = self._load_cached_archive()
+                if cached is None:
+                    self.rows, self.viewing = self._load_archive(self.viewing)
+                    self.updated = time.monotonic()
+                    if self.cache_path is not None:
+                        threading.Thread(target=self._save_cached_archive, args=(self.rows, self.viewing),
+                                         name='past-run-cache-write', daemon=True).start()
+                else:
+                    self.rows, self.viewing, self.updated = cached
+            if time.monotonic() - self.updated > (5 if self.stale else 60):
                 if self._refresh_thread is None or not self._refresh_thread.is_alive():
                     # Keep serving the last complete snapshot during upstream IO.
                     self._refresh_thread = threading.Thread(target=self._refresh_archive,

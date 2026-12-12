@@ -398,6 +398,9 @@ function createRunLaunchGuard() {
   }
   let next = 0, loading = false, historyRobot = null, historyGeneration = 0;
   const libraryRobot = () => document.body?.dataset.stationLocal === 'true' ? historyRobot : $('pastRunsRobot').value;
+  let catalogController = null;
+  const catalogTiming = new URLSearchParams(window.location?.search || '').has('catalog_timing')
+    ? window.performance : null;
   let labelSource = 'auto';
   try { labelSource = localStorage.getItem('yam-run-label-source') === 'human' ? 'human' : 'auto'; } catch (_) {}
   if ($('pastRunsLabelSource')) $('pastRunsLabelSource').value = labelSource;
@@ -767,6 +770,9 @@ function createRunLaunchGuard() {
   async function load(reset = false) {
     if (loading || !historyRobot) return;
     const generation = historyGeneration;
+    catalogController?.abort();
+    const controller = catalogController = new AbortController();
+    const startedAt = catalogTiming?.now();
     loading = true; $('morePastRuns').disabled = $('refreshPastRuns').disabled = true;
     if (reset) stopPreview(historyView === 'cloud');
     clearTimeout(cloudTimer);
@@ -775,7 +781,7 @@ function createRunLaunchGuard() {
       const searchQuery = historySearch ? `&q=${encodeURIComponent(historySearch)}` : '';
       const modelQuery = historyModels.map(model => `&model=${encodeURIComponent(model)}`).join('');
       const robotQuery = libraryRobot() ? `&robot_id=${encodeURIComponent(libraryRobot())}` : '';
-      const catalogRequest = fetch(`/api/run-catalog?offset=${reset ? 0 : next}${robotQuery}${modelQuery}${searchQuery}&view=${historyView}`, {cache:'no-store', headers:{'X-Blupe-Robot':historyRobot}}).then(response => {
+      const catalogRequest = fetch(`/api/run-catalog?offset=${reset ? 0 : next}${robotQuery}${modelQuery}${searchQuery}&view=${historyView}`, {cache:'no-store', signal:controller.signal, headers:{'X-Blupe-Robot':historyRobot}}).then(response => {
         if (!response.ok) throw new Error('Past runs are temporarily unavailable. Select Refresh to retry.');
         return response.json();
       });
@@ -806,6 +812,12 @@ function createRunLaunchGuard() {
         : hasRuns ? `${data.total} runs${historyView === 'table' ? ' · newest first.' : '.'}` : historyModels.length ? 'No published runs for these models. Choose another model or All models.' : 'No published runs yet.';
       if (historyView === 'cloud') {
         const drawn = data.runs.filter(run => run.xyz).length;
+        if (catalogTiming && drawn) window.requestAnimationFrame(() => {
+          if (generation !== historyGeneration) return;
+          const timing = $('taskCloudCanvas').dataset, now = catalogTiming.now();
+          timing.initialMappedMs ??= String(Math.round(now));
+          timing.catalogLoadMs = String(Math.round(now - startedAt));
+        });
         summary += ` ${drawn} mapped runs shown${data.sampled ? `; display limited to the newest ${data.display_limit}. Use Table to reach every run.` : '.'} Scores use all ${data.total} filtered runs.`;
         if (data.cloud?.status !== 'ready') {
           summary += data.cloud?.status === 'error' ? ' Semantic indexing unavailable; use Table. Retrying in one minute.' : ' Building semantic task coordinates in the background; use Table while it indexes.';
@@ -815,8 +827,8 @@ function createRunLaunchGuard() {
         $('taskCloudVersion').title = data.cloud?.version || '';
       }
       $('pastRunsStatus').textContent = summary + (data.stale ? ' Showing saved results; the archive is temporarily unavailable.' : '');
-    } catch (error) { if (generation === historyGeneration) $('pastRunsStatus').textContent = error.message; }
-    finally { if (generation === historyGeneration) { loading = false; $('morePastRuns').disabled = $('refreshPastRuns').disabled = false; } }
+    } catch (error) { if (!controller.signal.aborted && generation === historyGeneration) $('pastRunsStatus').textContent = error.message; }
+    finally { if (catalogController === controller) catalogController = null; if (generation === historyGeneration) { loading = false; $('morePastRuns').disabled = $('refreshPastRuns').disabled = false; } }
   }
   window.yamReplayHistory = {openRun, selectRun, setContextRun(run) {selectedRun=run;window.yamRunDataChat?.scopeChanged();}, refresh: () => load(true), dataScope(requested) {
     if (!historyRobot || requested === 'run' && (!selectedRun || libraryRobot() && selectedRun.robot_id !== libraryRobot())) return null;
