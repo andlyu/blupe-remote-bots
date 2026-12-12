@@ -123,6 +123,8 @@ class PastRunsTests(unittest.TestCase):
         catalog.updated = 0
         def failed(path): raise OSError('offline')
         catalog.reader = failed
+        catalog.page()
+        catalog._refresh_thread.join(2)
         self.assertTrue(catalog.page()['stale'])
 
 class ViewingFirstTests(unittest.TestCase):
@@ -263,6 +265,47 @@ class CatalogConcurrencyTests(unittest.TestCase):
                            started_at=2,prompt='Lift fast block',model=None)]
         catalog.updated=time.monotonic()
         return catalog
+
+    def test_initial_archive_indexes_are_fetched_concurrently(self):
+        from threading import Barrier
+        all_fetches = Barrier(4, timeout=1)
+
+        def reader(path):
+            all_fetches.wait()
+            return ''
+
+        self.assertEqual(PastRuns(reader).page(metadata=True)['runs'], [])
+
+    def test_expired_catalog_serves_last_snapshot_during_one_slow_refresh(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        entered, release = threading.Event(), threading.Event()
+        fetches = []
+
+        def reader(path):
+            if path == 'meta/blupe_viewing.jsonl':
+                fetches.append(path)
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError('Test did not release the viewing index')
+                return json.dumps({'episode_id': 'ep_new', 'started_at': 3, 'task': 'New run'})
+            return ''
+
+        catalog = self.catalog(reader)
+        catalog.updated = 0
+        with ThreadPoolExecutor(max_workers=2) as callers:
+            first = callers.submit(catalog.page, metadata=True)
+            second = callers.submit(catalog.page, metadata=True)
+            try:
+                self.assertTrue(entered.wait(2))
+                for result in (first, second):
+                    self.assertEqual([row['episode_id'] for row in result.result(timeout=1)['runs']],
+                                     ['ep_slow', 'ep_fast'])
+                self.assertEqual(len(fetches), 1)
+            finally:
+                release.set()
+        catalog._refresh_thread.join(2)
+        self.assertEqual([row['episode_id'] for row in catalog.page(metadata=True)['runs']], ['ep_new'])
 
     def test_slow_replay_does_not_block_eight_cached_catalog_reads(self):
         import threading

@@ -471,6 +471,8 @@ class PastRuns:
         self.detail_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='past-run-details')
         self.pending_details = {}
         self.viewing = {}
+        self.stale = False
+        self._refresh_thread = None
 
     def get(self, episode_id):
         if not re.fullmatch(r'ep_[A-Za-z0-9_-]+', episode_id):
@@ -478,94 +480,117 @@ class PastRuns:
         rows = self.page(episode_id=episode_id)['runs']
         return rows[0] if rows else None
 
+    def _read_index(self, path):
+        return [json.loads(line) for line in self.reader(path).splitlines() if line]
+
+    def _load_archive(self, previous_viewing):
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix='past-run-index') as pool:
+            source_rows = pool.submit(self._read_index, 'meta/blupe_source_episodes.jsonl')
+            task_rows = pool.submit(self._read_index, 'meta/episodes.jsonl')
+            motion_rows = pool.submit(self._read_index, 'meta/blupe_motion_classification.jsonl')
+            viewing_rows = pool.submit(self._read_index, 'meta/blupe_viewing.jsonl')
+            sources = source_rows.result()
+            tasks = {row['episode_index']: row.get('tasks', []) for row in task_rows.result()}
+            try:
+                motion = {row['episode_id']: row for row in motion_rows.result()}
+            except Exception:
+                motion = {}  # Never hide a run using its prompt or a guessed result.
+            try:
+                viewing = {row['episode_id']: row for row in viewing_rows.result()
+                           if re.fullmatch(r'ep_[A-Za-z0-9_-]+', row.get('episode_id', ''))}
+            except Exception:
+                viewing = previous_viewing
+        rows = []
+        archived = {row['episode_id'] for row in sources}
+        for eid, item in viewing.items():
+            if eid not in archived:
+                rows.append({'episode_id':eid, 'episode_index':None,
+                             'started_at':item['started_at'], 'prompt':item.get('task') or 'Task unavailable',
+                             'original_available':item.get('original_available', False),
+                             'model':item.get('model'), 'model_version':recorded_model(item.get('model_version')),
+                             'robot_id':item.get('robot_id', 'yam-1')})
+        for row in sources:
+            if not re.fullmatch(r'ep_[A-Za-z0-9_-]+', row.get('episode_id', '')):
+                continue
+            classification = motion.get(row['episode_id'], {})
+            if (classification.get('kind') == 'arm_check' and classification.get('version') in {1, 2}
+                    and row.get('samples_sha256') and classification.get('samples_sha256') == row['samples_sha256']):
+                continue
+            prompts = tasks.get(row['episode_index'], [])
+            rows.append({'episode_id': row['episode_id'], 'episode_index': row['episode_index'],
+                         'robot_id':row.get('robot_id', 'yam-1'),
+                         'model':row.get('model') or viewing.get(row['episode_id'], {}).get('model'),
+                         'model_version':recorded_model(row.get('model_version') or viewing.get(row['episode_id'], {}).get('model_version')),
+                         'started_at': row['recorded_at'], 'prompt': '\n'.join(prompts) or 'Task unavailable'})
+        # Explicitly excluded by the operator, including incomplete recordings.
+        rows = [r for r in rows if (self.robot_id is None or r['robot_id'] == self.robot_id) and ' '.join(r['prompt'].split()).casefold().rstrip('.') != 'raise and lower both arms for three cycles']
+        rows.sort(key=lambda row: (row['started_at'], row['episode_index'] or -1), reverse=True)
+        return rows, viewing
+
+    def _refresh_archive(self, previous_viewing):
+        try:
+            rows, viewing = self._load_archive(previous_viewing)
+        except Exception:
+            with self.lock:
+                self.stale = True
+                self.updated = time.monotonic()
+        else:
+            with self.lock:
+                self.rows, self.viewing = rows, viewing
+                self.stale = False
+                self.updated = time.monotonic()
+
     def page(self, offset=0, *, episode_id=None, episode_ids=None, robot_id=None, model='', query='', metadata=False, models=None):
         with self.lock:
-            stale = False
-            if self.rows is None or time.monotonic() - self.updated > 60:
-                try:
-                    sources = [json.loads(line) for line in self.reader('meta/blupe_source_episodes.jsonl').splitlines() if line]
-                    tasks = {x['episode_index']: x.get('tasks', []) for x in
-                             (json.loads(line) for line in self.reader('meta/episodes.jsonl').splitlines() if line)}
-                    try:
-                        motion = {r['episode_id']: r for r in (json.loads(line) for line in
-                                  self.reader('meta/blupe_motion_classification.jsonl').splitlines() if line)}
-                    except Exception:
-                        motion = {}  # Never hide a run using its prompt or a guessed result.
-                    try:
-                        viewing = {r['episode_id']:r for r in (json.loads(line) for line in
-                                   self.reader('meta/blupe_viewing.jsonl').splitlines() if line)
-                                   if re.fullmatch(r'ep_[A-Za-z0-9_-]+', r.get('episode_id',''))}
-                    except Exception:
-                        viewing = self.viewing
-                    self.viewing = viewing
-                    rows = []
-                    archived = {row['episode_id'] for row in sources}
-                    for eid, item in viewing.items():
-                        if eid not in archived:
-                            rows.append({'episode_id':eid, 'episode_index':None,
-                                         'started_at':item['started_at'], 'prompt':item.get('task') or 'Task unavailable',
-                                         'original_available':item.get('original_available', False),
-                                         'model':item.get('model'), 'model_version':recorded_model(item.get('model_version')),
-                                         'robot_id':item.get('robot_id', 'yam-1')})
-                    for row in sources:
-                        if not re.fullmatch(r'ep_[A-Za-z0-9_-]+', row.get('episode_id', '')):
-                            continue
-                        classification = motion.get(row['episode_id'], {})
-                        if (classification.get('kind') == 'arm_check' and classification.get('version') in {1, 2}
-                                and row.get('samples_sha256') and classification.get('samples_sha256') == row['samples_sha256']):
-                            continue
-                        prompts = tasks.get(row['episode_index'], [])
-                        rows.append({'episode_id': row['episode_id'], 'episode_index': row['episode_index'],
-                                     'robot_id':row.get('robot_id', 'yam-1'),
-                                     'model':row.get('model') or viewing.get(row['episode_id'], {}).get('model'),
-                                     'model_version':recorded_model(row.get('model_version') or viewing.get(row['episode_id'], {}).get('model_version')),
-                                     'started_at': row['recorded_at'], 'prompt': '\n'.join(prompts) or 'Task unavailable'})
-                    # Explicitly excluded by the operator, including incomplete recordings.
-                    rows = [r for r in rows if (self.robot_id is None or r['robot_id'] == self.robot_id) and ' '.join(r['prompt'].split()).casefold().rstrip('.') != 'raise and lower both arms for three cycles']
-                    self.rows = sorted(rows, key=lambda r: (r['started_at'], r['episode_index'] or -1), reverse=True)
-                    self.updated = time.monotonic()
-                except Exception:
-                    if self.rows is None:
-                        raise
-                    stale = True
-            available = [r for r in self.rows if (episode_ids is None or r['episode_id'] in episode_ids)
-                         and (robot_id is None or r['robot_id'] == robot_id)]
-            recorded_models = self.model_reader() if self.model_reader else {}
-            available = [dict(r, model=recorded_model(recorded_models.get(r['episode_id'])) or recorded_model(r.get('model')))
-                         for r in available]
-            selected_models = models
-            models = sorted({r['model'] for r in available if r['model']}, key=str.casefold)
-            if any(r['model'] is None for r in available):
-                models.append('__unrecorded__')
-            if model:
-                available = [r for r in available if (r['model'] or '__unrecorded__') == model]
-            if selected_models:
-                available = [r for r in available if (r['model'] or '__unrecorded__') in selected_models]
-            if query.strip() and episode_id is None:
-                from .run_search import rank_runs
-                available = rank_runs(available, query)
-            if metadata:
-                # Ready viewing-index hints need no per-episode fetch or media IO.
-                # Assessment/result detail still loads separately when opening a run.
-                result = []
-                for row in available:
-                    item = dict(row)
-                    hint = self._preview_hint(row['episode_id'])
-                    if hint:
-                        item['preview'] = hint
-                    result.append(item)
-                return {'runs': result, 'next_offset': None,
-                        'stale': stale, 'total': len(available), 'models': models}
-            selected = ([r for r in available if r['episode_id'] == episode_id]
-                        if episode_id is not None else available[offset:offset+12])
+            if self.rows is None:
+                self.rows, self.viewing = self._load_archive(self.viewing)
+                self.updated = time.monotonic()
+            elif time.monotonic() - self.updated > (5 if self.stale else 60):
+                if self._refresh_thread is None or not self._refresh_thread.is_alive():
+                    # Keep serving the last complete snapshot during upstream IO.
+                    self._refresh_thread = threading.Thread(target=self._refresh_archive,
+                        args=(self.viewing,), name='past-run-refresh', daemon=True)
+                    self._refresh_thread.start()
+            rows, viewing, stale = self.rows, self.viewing, self.stale
+        available = [r for r in rows if (episode_ids is None or r['episode_id'] in episode_ids)
+                     and (robot_id is None or r['robot_id'] == robot_id)]
+        recorded_models = self.model_reader() if self.model_reader else {}
+        available = [dict(r, model=recorded_model(recorded_models.get(r['episode_id'])) or recorded_model(r.get('model')))
+                     for r in available]
+        selected_models = models
+        models = sorted({r['model'] for r in available if r['model']}, key=str.casefold)
+        if any(r['model'] is None for r in available):
+            models.append('__unrecorded__')
+        if model:
+            available = [r for r in available if (r['model'] or '__unrecorded__') == model]
+        if selected_models:
+            available = [r for r in available if (r['model'] or '__unrecorded__') in selected_models]
+        if query.strip() and episode_id is None:
+            from .run_search import rank_runs
+            available = rank_runs(available, query)
+        if metadata:
+            # Ready viewing-index hints need no per-episode fetch or media IO.
+            # Assessment/result detail still loads separately when opening a run.
+            result = []
+            for row in available:
+                item = dict(row)
+                hint = self._preview_hint(row['episode_id'], viewing)
+                if hint:
+                    item['preview'] = hint
+                result.append(item)
+            return {'runs': result, 'next_offset': None,
+                    'stale': stale, 'total': len(available), 'models': models}
+        selected = ([r for r in available if r['episode_id'] == episode_id]
+                    if episode_id is not None else available[offset:offset+12])
         # Recording IO must never hold the catalog lock: other visitors may be
         # browsing the cloud while a remote episode file is slow or unavailable.
         result = self._with_details(selected)
         return {'runs': result, 'next_offset': offset+len(selected) if offset+len(selected) < len(available) else None,
                 'stale': stale, 'total': len(available), 'models': models}
 
-    def _preview_hint(self, episode_id):
-        preview = (self.viewing.get(episode_id) or {}).get('preview')
+    @staticmethod
+    def _preview_hint(episode_id, viewing):
+        preview = (viewing.get(episode_id) or {}).get('preview')
         if not isinstance(preview, dict):
             return None
         speed, duration = preview.get('speed'), preview.get('duration_s')
