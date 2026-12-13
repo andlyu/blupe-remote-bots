@@ -18,6 +18,18 @@ flowchart LR
 
 Adapted from Jack’s [original post](https://x.com/JacklouisP/status/2131002763827921167) and [guide to the four approaches](https://x.com/JacklouisP/status/2130329499149451609).
 
+### Public starter repositories
+
+See how three approaches handle the same task, “Put the block in the box.”
+
+| Approach | Public repository | Where to start |
+| --- | --- | --- |
+| Direct motor control with GPT-6 Astra | [BluPe Remote Bots](https://github.com/andlyu/blupe-remote-bots) | Launch the local playground with `./run-codex.sh` and enter the task as your prompt. |
+| Orchestrate skills | [Gemini Robotics ER 2](https://github.com/andlyu/blupe-gemini-er2) | Open **Task examples** and follow the block-to-box walkthrough to see how robot feedback guides each decision. |
+| Write a program | [Graph-as-Policy](https://github.com/andlyu/blupe-graph-as-policy) | Trace the [block-to-box workflow](https://github.com/andlyu/blupe-graph-as-policy/blob/main/workflows/robohouse-block-in-box/workflow.json) to see how it checks the grasp and verifies placement. |
+
+### Four ways to build on a baseline
+
 We’ll set up a baseline for each approach. Your challenge is to build an agentic harness that improves on one or more of them.
 
 **A) Improve on one approach.** Take the starter’s pickup program and teach it to spot an empty grasp, locate the object again, and try a different angle.
