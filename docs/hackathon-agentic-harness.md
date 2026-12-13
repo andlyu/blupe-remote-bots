@@ -40,9 +40,9 @@ We’ll set up a baseline for each approach. Your challenge is to build an agent
 
 **D) Collect data.** Record successful and failed attempts to uncap a pen. Label where the cap slips, then use the examples to train a small policy or improve the starter’s grasp.
 
-## 2. Hourly playground tasks
+## 2. Playground task schedule
 
-We’ll release **one new task every hour**, up to **four tasks total**. We’ll design each task around the objects you can see on the [BluPe Playground](https://playground.blupe.io/).
+We’ll release **one new task every 90 minutes**, up to **four tasks total**. We’ll design each task around the objects you can see on the [BluPe Playground](https://playground.blupe.io/).
 
 - **Known scene.** Teams can practice on this setup during the hackathon. Anyone can suggest prompts based on the objects in view.
 - **Unknown scene.** Organizers reveal the setup after teams submit their harnesses. Anyone can then inspect the scene and suggest a prompt.
