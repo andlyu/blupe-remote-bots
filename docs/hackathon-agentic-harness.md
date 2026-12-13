@@ -40,21 +40,21 @@ We’ll set up a baseline for each approach. Your challenge is to build an agent
 
 **D) Collect data.** Record successful and failed attempts to uncap a pen. Label where the cap slips, then use the examples to train a small policy or improve the starter’s grasp.
 
-## 2. Two scenes, open prompts
+## 2. Hourly playground tasks
 
-Anyone can look at the scene on the website and write a task for the arms using the objects in view.
+We’ll release **one new task every hour**, up to **four tasks total**. We’ll design each task around the objects you can see on the [BluPe Playground](https://playground.blupe.io/).
 
-- **Known scene.** Teams can practice on this setup during the hackathon. At judging time, anyone can suggest a reasonable task using the objects in view.
-- **Unknown scene.** Organizers reveal the setup after teams submit their harnesses. Anyone can inspect the scene and write a prompt on the spot.
+- **Known scene.** Teams can practice on this setup during the hackathon. Anyone can suggest prompts based on the objects in view.
+- **Unknown scene.** Organizers reveal the setup after teams submit their harnesses. Anyone can then inspect the scene and suggest a prompt.
 
-### Five example prompts
+### Sample prompts for practice
 
 | Prompt | Visible progress | What completion looks like |
 | --- | --- | --- |
 | Open a pen and write something on paper | Opens the pen | Opens it and writes a character or word a viewer can read |
-| Perform a gesture for the audience. Wave, do a dance, or salute. | Strikes a starting pose or begins the movement | The audience can recognize the gesture from the motion alone |
+| Wave a sheet of paper at the audience | Picks up the paper | Moves the paper from side to side while holding it |
 | Build a structure | Assembles pieces but still supports them | The structure stands on its own after the gripper withdraws |
-| **Known scene – open prompt** · “Put everything in the box.” | Puts some of the loose objects in the box | All loose objects are inside the box when the gripper withdraws |
+| **Known scene** · “Put everything in the box.” | Puts some of the loose objects in the box | All loose objects are inside the box when the gripper withdraws |
 | **Unknown scene** · “Build a bridge with the blocks, then slide the cup underneath.” | Builds a freestanding bridge | Slides the cup under the bridge while it stays standing |
 
 For more prompt ideas, browse the [Meta-World benchmark tasks](https://metaworld.farama.org/benchmark/task_descriptions/).
