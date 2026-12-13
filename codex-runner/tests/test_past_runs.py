@@ -165,6 +165,35 @@ class ViewingFirstTests(unittest.TestCase):
             catalog.viewing['ep_ready']['preview']['duration_s'] = value
             self.assertNotIn('preview',catalog.page(metadata=True)['runs'][0])
 
+    def test_catalog_hints_support_legacy_cameras_and_single_frame_previews(self):
+        cameras = ['overhead', 'side', 'left', 'right']
+        recording = {'episode_id': 'ep_legacy', 'started_at': 1, 'original_available': True,
+                     'preview': {'speed': 10, 'duration_s': 1.1, 'frames': 33, 'camera_order': cameras}}
+
+        def read(path):
+            if path == 'meta/blupe_viewing.jsonl':
+                return json.dumps(recording)
+            if path.startswith('meta/'):
+                return ''
+            self.fail('Metadata catalog must not request episode files')
+
+        catalog = PastRuns(read)
+        hint = catalog.page(metadata=True)['runs'][0]['preview']
+        self.assertTrue(hint['compressed'])
+        self.assertTrue(hint['video_url'].endswith('/viewing/ep_legacy.mp4'))
+        self.assertEqual(hint['camera_order'], cameras)
+
+        cached = catalog.viewing['ep_legacy']
+        cached['preview'].update(frames=1, duration_s=1 / 30)
+        hint = catalog.page(metadata=True)['runs'][0]['preview']
+        self.assertFalse(hint['compressed'])
+        self.assertTrue(hint['video_url'].endswith('/videos/ep_legacy.mp4'))
+
+        cached['original_available'] = False
+        hint = catalog.page(metadata=True)['runs'][0]['preview']
+        self.assertTrue(hint['video_url'].endswith('/viewing/ep_legacy.mp4'))
+        self.assertEqual(hint['video_duration_s'], 1 / 30)
+
     def test_preview_visible_before_archive_then_deduplicated(self):
         viewing={'episode_id':'ep_new','started_at':2,'task':'Move block','outcome':'user_requested',
                  'preview':{'speed':10,'duration_s':2,'camera_order':['top','observer','left','right']}}

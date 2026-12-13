@@ -638,7 +638,8 @@ class PastRuns:
 
     @staticmethod
     def _preview_hint(episode_id, viewing):
-        preview = (viewing.get(episode_id) or {}).get('preview')
+        recording = viewing.get(episode_id) or {}
+        preview = recording.get('preview')
         if not isinstance(preview, dict):
             return None
         speed, duration = preview.get('speed'), preview.get('duration_s')
@@ -647,8 +648,12 @@ class PastRuns:
             return None
         cameras = preview.get('camera_order', ['left', 'top', 'right'])
         if (not isinstance(cameras, list) or not 1 <= len(cameras) <= 4
-                or any(camera not in ('left', 'top', 'right', 'observer') for camera in cameras)):
+                or any(camera not in ('left', 'top', 'right', 'observer', 'overhead', 'side') for camera in cameras)):
             return None
+        # A one-frame derivative has no moving preview. The index confirms
+        # when the full public recording can supply the hover video instead.
+        if preview.get('frames') == 1 and recording.get('original_available') is True:
+            return {'video_url': BASE + f'videos/{episode_id}.mp4', 'compressed': False}
         layout = preview.get('layout')
         return {'video_url': BASE + f'viewing/{episode_id}.mp4', 'compressed': True,
                 'preview_speed': speed, 'video_duration_s': duration,
