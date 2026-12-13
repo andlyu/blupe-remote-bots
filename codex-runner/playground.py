@@ -284,7 +284,11 @@ class HostedRunner:
         self.operator_status_origin = operator_status_origin
         from remote_yam.past_runs import PastRuns
         from remote_yam.run_history import run_models
-        self.past_runs = PastRuns(robot_id=None, model_reader=lambda: run_models(self.submission_log.path))
+        archive_state = os.environ.get('YAM_RUN_NAMES_DATABASE')
+        archive_cache = Path(archive_state).with_name('public-archive-catalog.json.gz') if archive_state else None
+        self.cloud_bootstrap = Path(archive_state).with_name('public-cloud-bootstrap.json') if archive_state else None
+        self.past_runs = PastRuns(robot_id=None, model_reader=lambda: run_models(self.submission_log.path),
+                                  cache_path=archive_cache)
         if os.environ.get('YAM_PUBLIC_RUN_SOURCES'):
             from remote_yam.integration_runs import IntegrationRuns
             self.past_runs = IntegrationRuns(self.past_runs, json.loads(os.environ['YAM_PUBLIC_RUN_SOURCES']))
@@ -519,6 +523,36 @@ class HostedRunner:
         except asyncio.TimeoutError:
             raise RequestError(408, "Request timed out") from None
 
+    def _read_cloud_bootstrap(self):
+        if self.cloud_bootstrap is None:
+            return None
+        try:
+            if time.time() - self.cloud_bootstrap.stat().st_mtime > 300:
+                return None
+            limit = 8 * 1024 * 1024
+            with self.cloud_bootstrap.open('rb') as file:
+                data = file.read(limit + 1)
+            return data if 0 < len(data) <= limit else None
+        except OSError:
+            return None
+
+    def _save_cloud_bootstrap(self, result):
+        if self.cloud_bootstrap is None:
+            return
+        temp = None
+        try:
+            if self.cloud_bootstrap.exists() and time.time() - self.cloud_bootstrap.stat().st_mtime < 15:
+                return
+            with tempfile.NamedTemporaryFile(dir=self.cloud_bootstrap.parent, mode='w', delete=False) as file:
+                temp = Path(file.name)
+                json.dump(result, file, separators=(',', ':'))
+            temp.replace(self.cloud_bootstrap)
+        except OSError:
+            pass
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+
     async def http(self, scope, receive, send):
         path, method = scope["path"], scope["method"]
         headers = {k.decode("latin1").lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
@@ -596,6 +630,12 @@ class HostedRunner:
                         for row in rows]
             await self.json(send, 200, dict(data, runs=rows))
             return
+        if method == 'GET' and path == '/api/run-catalog/bootstrap':
+            body = await asyncio.to_thread(self._read_cloud_bootstrap)
+            if body is None:
+                raise RequestError(404, 'Cloud snapshot unavailable')
+            await self.respond(send, 200, body, 'application/json')
+            return
         if method == 'GET' and path == '/api/run-catalog':
             from remote_yam.run_assessments import RunAssessments, score_models
             from remote_yam.run_search import rank_runs, MAX_QUERY_LENGTH
@@ -659,6 +699,8 @@ class HostedRunner:
             except Exception:
                 raise RequestError(503, 'Run catalog is unavailable. Select Refresh to retry.') from None
             await self.json(send, 200, result)
+            if view == 'cloud' and not (search or models or query.get('robot_id') or offset or result['stale']):
+                await asyncio.to_thread(self._save_cloud_bootstrap, result)
             return
         if method == 'GET' and path == '/api/run-comparisons':
             runs = await asyncio.to_thread(self.run_names.comparisons, self.robot_id)

@@ -62,6 +62,9 @@ class RunModelFilterTests(unittest.TestCase):
         def offline(path):
             raise OSError('offline')
         catalog.reader = offline
+        catalog.page(metadata=True)
+        catalog._refresh_thread.join(2)
+        self.assertFalse(catalog._refresh_thread.is_alive())
         saved = catalog.page(model='Dream0', robot_id='yam-1')
         self.assertTrue(saved['stale'])
         self.assertEqual(saved['total'], 15)

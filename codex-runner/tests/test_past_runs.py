@@ -123,6 +123,8 @@ class PastRunsTests(unittest.TestCase):
         catalog.updated = 0
         def failed(path): raise OSError('offline')
         catalog.reader = failed
+        catalog.page()
+        catalog._refresh_thread.join(2)
         self.assertTrue(catalog.page()['stale'])
 
 class ViewingFirstTests(unittest.TestCase):
@@ -263,6 +265,71 @@ class CatalogConcurrencyTests(unittest.TestCase):
                            started_at=2,prompt='Lift fast block',model=None)]
         catalog.updated=time.monotonic()
         return catalog
+
+    def test_initial_archive_indexes_are_fetched_concurrently(self):
+        from threading import Barrier
+        all_fetches = Barrier(4, timeout=1)
+
+        def reader(path):
+            all_fetches.wait()
+            return ''
+
+        self.assertEqual(PastRuns(reader).page(metadata=True)['runs'], [])
+
+    def test_expired_catalog_serves_last_snapshot_during_one_slow_refresh(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        entered, release = threading.Event(), threading.Event()
+        fetches = []
+
+        def reader(path):
+            if path == 'meta/blupe_viewing.jsonl':
+                fetches.append(path)
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError('Test did not release the viewing index')
+                return json.dumps({'episode_id': 'ep_new', 'started_at': 3, 'task': 'New run'})
+            return ''
+
+        catalog = self.catalog(reader)
+        catalog.updated = 0
+        with ThreadPoolExecutor(max_workers=2) as callers:
+            first = callers.submit(catalog.page, metadata=True)
+            second = callers.submit(catalog.page, metadata=True)
+            try:
+                self.assertTrue(entered.wait(2))
+                for result in (first, second):
+                    self.assertEqual([row['episode_id'] for row in result.result(timeout=1)['runs']],
+                                     ['ep_slow', 'ep_fast'])
+                self.assertEqual(len(fetches), 1)
+            finally:
+                release.set()
+        catalog._refresh_thread.join(2)
+        self.assertEqual([row['episode_id'] for row in catalog.page(metadata=True)['runs']], ['ep_new'])
+
+    def test_recent_disk_snapshot_serves_first_request_without_archive_io(self):
+        def reader(path):
+            if path == 'meta/blupe_viewing.jsonl':
+                return json.dumps({'episode_id': 'ep_saved', 'started_at': 5, 'task': 'Wave',
+                                   'preview': {'speed': 10, 'duration_s': 2}})
+            return ''
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'archive.json.gz'
+            original = PastRuns(reader, cache_path=path)
+            original.page(metadata=True)
+            original.updated = 0
+            original.page(metadata=True)
+            original._refresh_thread.join(2)
+            self.assertTrue(path.is_file())
+
+            def offline(path):
+                self.fail(f'Saved catalog must load without reading {path}')
+
+            restarted = PastRuns(offline, cache_path=path)
+            row = restarted.page(metadata=True)['runs'][0]
+            self.assertEqual(row['episode_id'], 'ep_saved')
+            self.assertIn('/viewing/ep_saved.mp4', row['preview']['video_url'])
 
     def test_slow_replay_does_not_block_eight_cached_catalog_reads(self):
         import threading

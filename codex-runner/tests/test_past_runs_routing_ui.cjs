@@ -12,12 +12,27 @@ test('Table recording blocks wait for robot selection, ignore stale responses an
   assert.doesNotMatch(c.requests[0].url,/[?&]robot_id=/);
   assert.match(c.nodes.get('datasetViewer').src,/Public-MakerMods-SO101-runs/);
   c.events['blupe-robot-selected']({detail:'so101'});
+  assert.equal(c.requests[0].options.signal.aborted, true, 'a new robot cancels the superseded catalog request');
   c.answer(c.requests[0],[],100,101); await c.flush();
   assert.equal(c.nodes.get('pastRunsStatus').textContent,'Loading past runs…');
   const run={episode_id:'ep_one',prompt:'Move block',started_at:1,model:'M'};
   c.answer(c.requests[1],[run]);await c.flush();
   const row=c.nodes.get('pastRunsList').children[0];
   row.children[0].emit('click');assert.equal(c.opened[0].id,'ep_one');
+});
+
+test('the public cloud draws the saved snapshot before replacing it with live results',async()=>{
+  const c=require('./helpers/past-runs.cjs')('','cloud',null,false,'#past-runs');
+  c.events['blupe-robot-selected']({detail:'yam-1'});
+  const bootstrap=c.requests.find(request=>request.url==='/api/run-catalog/bootstrap');
+  const live=c.requests.find(request=>request.url.startsWith('/api/run-catalog?'));
+  const saved={episode_id:'ep_saved',robot_id:'yam-1',prompt:'Saved',xyz:[0,0,0]};
+  c.answer(bootstrap,[saved]);await c.flush();
+  assert.equal(c.cloud.rows[0].episode_id,'ep_saved');
+  const latest={...saved,episode_id:'ep_live',prompt:'Live'};
+  c.answer(live,[latest]);await c.flush();
+  assert.equal(c.cloud.rows.length,1);
+  assert.equal(c.cloud.rows[0].episode_id,'ep_live');
 });
 
  test('robot switching uses browser history even with a local history function', async () => {

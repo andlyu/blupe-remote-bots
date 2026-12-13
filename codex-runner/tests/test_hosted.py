@@ -317,6 +317,23 @@ class HostedTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(state['session_id'])
         self.assertTrue(visitor.controller.busy())
 
+    async def test_cloud_bootstrap_serves_a_recent_public_snapshot(self):
+        import os
+        import time
+        from pathlib import Path
+
+        self.app.cloud_bootstrap = Path(self.app.root) / 'public-cloud-bootstrap.json'
+        snapshot = {'runs': [{'episode_id': 'ep_saved', 'xyz': [0, 0, 0]}], 'cloud': {'version': 'fixed'}}
+        code, _, _ = await self.call('/api/run-catalog/bootstrap')
+        self.assertEqual(code, 404)
+        self.app._save_cloud_bootstrap(snapshot)
+        code, data, _ = await self.call('/api/run-catalog/bootstrap')
+        self.assertEqual((code, data), (200, snapshot))
+        old = time.time() - 301
+        os.utime(self.app.cloud_bootstrap, (old, old))
+        code, _, _ = await self.call('/api/run-catalog/bootstrap')
+        self.assertEqual(code, 404)
+
     async def test_past_runs_public_names_and_invalid_page(self):
         from unittest.mock import Mock
         self.app.past_runs.page = Mock(return_value={'runs':[{'episode_id':'ep_known'}], 'next_offset':None})
