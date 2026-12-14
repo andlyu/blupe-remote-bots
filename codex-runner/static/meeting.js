@@ -277,9 +277,57 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshSuggestions(); });
   setInterval(refreshSuggestions, 5000); void refreshSuggestions();
 
+  let observerFigure, observerAvailable = false, observerChanges = 0, observerSample;
+  function observerHasPicture(figure) {
+    const source = figure.querySelector('canvas[data-sync-tile], img[data-camera]');
+    if (!source || figure.dataset.cameraOffline) return false;
+    const canvas = source.tagName === 'CANVAS';
+    if (canvas ? !source.dataset.frameSource : !source.complete) return false;
+    const width = canvas ? source.width : source.naturalWidth;
+    const height = canvas ? source.height : source.naturalHeight;
+    if (!width || height < 2) return false;
+
+    try {
+      if (!observerSample) {
+        const sample = document.createElement('canvas');
+        sample.width = 64;
+        sample.height = 36;
+        observerSample = sample.getContext('2d', {willReadFrequently: true});
+      }
+      // The synchronized HD feed embeds its latency marker in the top few rows.
+      const inset = Math.ceil(height * .02);
+      observerSample.drawImage(source, 0, inset, width, height - inset, 0, 0, 64, 36);
+      const pixels = observerSample.getImageData(0, 0, 64, 36).data;
+      return pixels.some((channel, i) => i % 4 !== 3 && channel > 24);
+    } catch {
+      // A loaded frame can still be shown if the browser restricts pixel reads.
+      return true;
+    }
+  }
+  function refreshObserver() {
+    if (!observerFigure || document.hidden) return;
+    const available = observerHasPicture(observerFigure);
+    if (available === observerAvailable) {
+      observerChanges = 0;
+      return;
+    }
+    // Wait for repeated readings so individual frames cannot flip the layout.
+    if (++observerChanges < 3) return;
+    observerAvailable = available;
+    observerChanges = 0;
+    updateCameras();
+  }
   function updateCameras() {
     const figures = [...$('liveViewer').querySelectorAll('figure[data-camera-role]')];
-    const main = figures.find(node => node.dataset.cameraRole === 'observer') || figures.find(node => node.dataset.cameraRole === 'top') || figures[0];
+    const observer = figures.find(node => node.dataset.cameraRole === 'observer');
+    const top = figures.find(node => node.dataset.cameraRole === 'top');
+    const monitored = top ? observer : undefined;
+    if (observerFigure !== monitored) {
+      observerFigure = monitored;
+      observerAvailable = !!monitored && observerHasPicture(monitored);
+      observerChanges = 0;
+    }
+    const main = observer && (!top || observerAvailable) ? observer : top || figures[0];
     for (const figure of figures) figure.toggleAttribute('data-meeting-main', figure === main);
     const fullscreen = document.fullscreenElement;
     const expanded = figures.find(figure => figure === fullscreen || figure.contains(fullscreen));
@@ -299,6 +347,7 @@
   new MutationObserver(updateCameras).observe($('liveViewer'), {
     subtree: true, attributes: true, attributeFilter: ['data-camera-role']
   });
+  setInterval(refreshObserver, 250);
   function viewport() {
     const height = Math.min(window.innerHeight, window.visualViewport?.height || window.innerHeight);
     room.style.setProperty('--meeting-viewport-height', height + 'px');
