@@ -53,6 +53,8 @@ def workspace_held(row):
                  and result.get('step_id') == min(points[0]['step_id'] + row['progress'], last))))
 
 
+from . import dream_guard_comparison
+
 class DreamControllerExecutor:
     def __init__(self, operator, *, robot_id, credentials, python, directory,
                  pool_factory=DreamWorkerPool, native_factory=NativeControllerDream,
@@ -341,7 +343,9 @@ class DreamControllerExecutor:
             self.trajectory = dict(payload=deepcopy(payload), accepted=False, progress=0,
                                    result=None, observation=None, adjustment=None, error=False)
             self.owned_receipts.append(tuple(payload[k] for k in CONTEXT) + (payload['trajectory_id'],))
-        responses = self.operator.api_handle_joint_trajectory(payload)
+        responses = dream_guard_comparison.native(
+            self.operator.api_handle_joint_trajectory, payload,
+            self.model_id == 'dream_one', (self.prepared or {}).get('task'))
         for response in responses or []:
             self.send(response)
         return responses

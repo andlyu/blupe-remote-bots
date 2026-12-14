@@ -188,9 +188,11 @@ def main():
     try:
         from .latency_spans import timed_span, journal_span
         from .dream_sdk_trace import DreamSDKTrace
+        from . import dream_guard_comparison
     except ImportError:  # The isolated worker is launched by its script path.
         from latency_spans import timed_span, journal_span
         from dream_sdk_trace import DreamSDKTrace
+        import dream_guard_comparison
 
     sdk_trace = DreamSDKTrace(os.environ['DREAM_WORK_DIR'])
 
@@ -259,6 +261,7 @@ def main():
                               for role in ('overhead', 'wrist_l', 'wrist_r')}},
                 _record=False))
         sdk_trace.install(client)
+        dream_guard_comparison.install_ik_tap(client)
 
     def handle(command, spans):
         # Request payloads/arrays/actions live only in this call's frame, not in
@@ -352,7 +355,7 @@ def main():
                 try:
                     prepare_http_connection(client)
                     with sdk_trace.prediction(command.get('first_step_id')):
-                        action = client.get_action(commanded=command.get('commanded'))
+                        action = dream_guard_comparison.predict(client.get_action, command)
                 except BaseException:
                     close_http_connection(client)
                     raise
