@@ -2718,10 +2718,14 @@ function createRunLaunchGuard() {
           await pending.decode();
           if (generation !== robotGeneration || epoch !== cameraEpoch || ended) return;
           image.src = pending.src;
+          if (name === 'observer') delete figure.dataset.cameraOffline;
           caption.textContent = label + ' · Live';
         } catch {
           // Keep the last successful frame visible while reconnecting.
-          if (generation === robotGeneration && epoch === cameraEpoch) caption.textContent = label + (image.hasAttribute('src') ? ' · Reconnecting (last frame)' : ' · Connecting');
+          if (generation === robotGeneration && epoch === cameraEpoch) {
+            if (name === 'observer') figure.dataset.cameraOffline = 'true';
+            caption.textContent = label + (image.hasAttribute('src') ? ' · Reconnecting (last frame)' : ' · Connecting');
+          }
           delay = 1000;
         } finally {
           clearTimeout(timer); pending.onload = pending.onerror = null;
