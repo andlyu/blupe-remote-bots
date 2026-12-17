@@ -62,7 +62,7 @@ class Pretend:
             size = math.hypot(*far)
             want = [v * min(1, .05 * dt / size) if size else 0 for v in far]
             self.facing[self.arm] = list(goal['facing'])
-            self.going = 'arrived' if size < .001 else 'moving'
+            self.going = 'arrived' if size < .001 and (grip is None or abs(self.grips[self.arm] - grip) < .02) else 'moving'
         for i, v in enumerate(want):
             new = min(max(tip[i] + v, box[i][0]), box[i][1])
             if abs(new - tip[i] - v) > 1e-9:

@@ -13,6 +13,7 @@ main.drive { padding-top:20px; }
 .videoNote { margin:8px 0 0; color:var(--muted); font-size:13px; line-height:1.5; }
 .driveBar { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; margin-bottom:20px; }
 .driveBar [role=status] { flex:1 1 240px; margin:0; font-size:15px; line-height:1.5; }
+.turnClock { margin:0; color:var(--muted); font-size:15px; font-variant-numeric:tabular-nums; }
 .driveBar .alert { color:#f2b8b5; }
 .button { min-height:44px; padding:0 18px; border:1px solid #80868b; border-radius:8px; background:transparent; color:#f1f3f4; font:500 15px/1.2 inherit; font-family:inherit; cursor:pointer; }
 .button:hover { background:#3c4043; }

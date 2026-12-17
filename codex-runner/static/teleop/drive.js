@@ -119,9 +119,10 @@
 
     const start = button('button primary', 'Start driving'), stop = button('button', 'Stop and park');
     const status = make('p'); status.setAttribute('role', 'status');
+    const timer = make('p', 'turnClock');                   // apart from the status, so it is not read out every second
     const arms = make('div', 'armSwitch'); arms.setAttribute('role', 'group'); arms.setAttribute('aria-label', 'Arm');
     const choices = ['left', 'right'].map(name => { const b = button('', name === 'left' ? 'Left arm' : 'Right arm'); b.onclick = () => setArm(name); arms.append(b); return [name, b]; });
-    bar.classList.add('driveBar'); bar.append(start, stop, arms, status);
+    bar.classList.add('driveBar'); bar.append(start, stop, arms, status, timer);
 
     const driving = () => state.mine && state.phase === 'driving';
     const empty = want => !want.goal && !want.grip && ![...(want.move || []), ...(want.turn || [])].some(Boolean);
@@ -139,11 +140,12 @@
       if (!text && mine) {
         if (phase === 'raising') text = 'The arms are powering up and rising. This takes about 20 seconds.';
         else if (phase === 'parking') text = 'Parking the arms…';
-        else if (driving()) { text = paused || (robot.blocked ? `Stopped: ${robot.blocked}` : 'You are driving'); alert = Boolean(paused || robot.blocked); if (clock) text += ` · ${clock}`; }
+        else if (driving()) { text = paused || (robot.blocked ? `Stopped: ${robot.blocked}` : 'You are driving'); alert = Boolean(paused || robot.blocked); }
         else { text = state.message || 'Driving stopped.'; alert = true; }
       }
       if (!text) text = {free: 'The arms are free.', connecting: 'Checking on the arms…'}[phase] || state.message || 'The arms are not available right now.';
       if (status.textContent !== text) status.textContent = text;
+      const shown = mine && driving() ? clock : ''; if (timer.textContent !== shown) timer.textContent = shown;
       status.classList.toggle('alert', alert);
     }
 
@@ -206,7 +208,7 @@
     }
     setInterval(send, BEAT_MS);
     setInterval(() => { if (!driving() && !document.hidden) look(); }, 1000);
-    addEventListener('visibilitychange', () => { if (document.hidden) hold(driving() ? 'Holding while this tab is hidden' : ''); else look(); });
+    addEventListener('visibilitychange', () => { if (document.hidden) hold(driving() ? 'Holding while this tab is hidden' : ''); else { paused = ''; draw(); look(); } });
     addEventListener('blur', () => { if (driving()) hold('Holding. Click this page to go on.'); });
     addEventListener('focus', () => { paused = ''; draw(); });
     draw(); look();
