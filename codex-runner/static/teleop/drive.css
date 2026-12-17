@@ -19,9 +19,9 @@ main.drive { padding-top:20px; }
 .button.primary { border-color:var(--blue); background:var(--blue); color:#18345b; }
 .button.primary:hover { background:#d3e3fd; }
 .button:disabled { opacity:.55; cursor:default; }
-.button[hidden] { display:none; }
+.drive [hidden] { display:none; }
 .armSwitch { display:inline-flex; padding:0; margin:0; border:1px solid #80868b; border-radius:8px; overflow:hidden; }
 .armSwitch button { min-height:42px; padding:0 16px; border:0; background:transparent; color:#f1f3f4; font:inherit; font-size:15px; cursor:pointer; }
 .armSwitch button[aria-pressed=true] { background:var(--blue); color:#18345b; }
 .armSwitch button:focus-visible { outline-offset:-4px; }
-@media(max-width:900px) { .driveLayout { grid-template-columns:minmax(0,1fr); } main.drive { padding:16px 16px 32px; } }
+@media(max-width:900px) { .driveLayout { grid-template-columns:minmax(0,1fr); } main.drive { padding:16px 16px 32px; } .views { max-width:max(320px,62vh); } }

@@ -66,7 +66,7 @@
       const mine = state.mine, {phase, robot = {}} = state;
       start.hidden = mine; start.disabled = Boolean(busy) || phase !== 'free';
       stop.hidden = !mine || phase === 'parking'; stop.disabled = busy === 'end';
-      arms.hidden = !driving(); for (const [name, b] of choices) b.setAttribute('aria-pressed', String(name === arm));
+      arms.hidden = !driving() && phase !== 'free'; for (const [name, b] of choices) b.setAttribute('aria-pressed', String(name === arm));
       const left = state.seconds_left, clock = left == null ? '' : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} left`;
       let text = problem, alert = Boolean(problem);
       if (!text && busy === 'start') text = 'Asking for the arms…';
@@ -102,7 +102,7 @@
       busy = ''; draw();
     };
     stop.onclick = async () => {
-      busy = 'end'; hold(''); 
+      busy = 'end'; hold('');
       try { take(await ask('end', {id})); } catch (error) { problem = error.message; setTimeout(() => { problem = ''; draw(); }, 6000); }
       busy = ''; draw();
     };

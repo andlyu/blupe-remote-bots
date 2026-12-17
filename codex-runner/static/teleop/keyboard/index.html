@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Move BluPe's real robot arms with your keyboard.">
+  <title>Keyboard · Teleop/Skydive · BluPe</title>
+  <link rel="stylesheet" href="/static/research/gallery.css?v=055404669ee3f9e2">
+  <link rel="stylesheet" href="/static/teleop/drive.css">
+  <link rel="stylesheet" href="/static/teleop/keyboard/keyboard.css">
+  <script src="/synchronized-hd/reader.js" defer></script>
+  <script src="/static/teleop/drive.js" defer></script>
+  <script src="/static/teleop/keyboard/keyboard.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#driveBar">Skip to the controls</a>
+  <header class="siteHeader">
+    <a class="brand" href="/">BluPe</a>
+    <nav aria-label="Main navigation">
+      <a href="/">Robot room</a>
+      <a href="https://blupe.io/docs/robot-api/" target="_blank" rel="noopener noreferrer">API</a>
+      <a href="/hosted_works/">Hosted Works</a>
+      <a href="/teleop/" aria-current="true">Teleop/Skydive</a>
+    </nav>
+  </header>
+  <main class="drive">
+    <h1>Keyboard</h1>
+    <p class="intro">Hold a key to move a real robot arm. Let go and it stops.</p>
+    <div id="driveBar"></div>
+    <div class="driveLayout">
+      <section id="cameras" aria-label="Live cameras"></section>
+      <section id="keys" class="panel" aria-label="Keys"></section>
+    </div>
+  </main>
+</body>
+</html>
