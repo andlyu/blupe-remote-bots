@@ -89,7 +89,7 @@
     };
     const able = window.MediaMTXWebRTCReader && window.RTCPeerConnection;
     if (able) connect();
-    else note.textContent = 'This browser cannot show the live cameras.';
+    else note.textContent = window.RTCPeerConnection ? 'The live cameras did not load. Try reloading the page.' : 'This browser cannot show the live cameras.';
     Teleop.delays = () => Object.fromEntries(screens.map(s => [s.name, s.delays.slice()]));   // ms from camera to drawn, by this computer's clock (the next screen refresh adds up to 17); for measuring
     quicken = id => {
       if (id === turn || !window.VideoDecoder) return;
