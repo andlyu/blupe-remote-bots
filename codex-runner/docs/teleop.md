@@ -5,7 +5,8 @@
 (it uses that gallery's stylesheet). It never opens a robot session.
 
 An approach without a website is a plain card marked "Coming soon". To add its website, follow the comment in
-`static/teleop/index.html`. The thumbnails are drawings, not screenshots.
+`static/teleop/index.html`. The thumbnails are screenshots of the live
+sites (1280 x 599 window, scrolled 70 px, saved at 1200 x 562); retake them when a site changes.
 
 The **Add yours** card explains the integration harness and takes a website and an email for approval. Only BluPe's
 website keeps submissions: `apps/blupe_web/site_submissions.py` in blupe-evals stores them, and is where they are

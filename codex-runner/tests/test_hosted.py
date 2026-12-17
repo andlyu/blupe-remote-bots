@@ -65,8 +65,8 @@ class HostedTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(code, 200)
         self.assertEqual(body.count(b'<h2>'), 3)
         for name in ('keyboard', 'drag', 'numbers'):
-            self.assertIn(f'/static/teleop/{name}.svg'.encode(), body)
-            self.assertEqual((await self.call(f'/static/teleop/{name}.svg'))[0], 200)
+            self.assertIn(f'/static/teleop/{name}.webp'.encode(), body)
+            self.assertEqual((await self.call(f'/static/teleop/{name}.webp'))[0], 200)
         self.assertNotEqual((await self.call('/static/teleop/index.html'))[0], 200)
         for name in ('page.css', 'submit.js'):
             self.assertEqual((await self.call('/static/teleop/' + name))[0], 200)

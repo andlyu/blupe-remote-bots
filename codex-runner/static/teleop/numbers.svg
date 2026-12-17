@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 562" font-family="Arial,system-ui,sans-serif">
-<rect width="1200" height="562" fill="#303134"/>
-<text x="330" y="150" font-size="40" font-weight="600" fill="#a8c7fa">X</text><text x="380" y="149" font-size="30" fill="#bdc1c6">forward</text><rect x="530" y="96" width="250" height="80" rx="12" fill="#202124" stroke="#a8c7fa" stroke-width="3"/><text x="804" y="149" font-size="30" fill="#bdc1c6">cm</text>
-<text x="330" y="254" font-size="40" font-weight="600" fill="#a8c7fa">Y</text><text x="380" y="253" font-size="30" fill="#bdc1c6">left</text><rect x="530" y="200" width="250" height="80" rx="12" fill="#202124" stroke="#80868b" stroke-width="3"/><text x="804" y="253" font-size="30" fill="#bdc1c6">cm</text>
-<text x="330" y="358" font-size="40" font-weight="600" fill="#a8c7fa">Z</text><text x="380" y="357" font-size="30" fill="#bdc1c6">up</text><rect x="530" y="304" width="250" height="80" rx="12" fill="#202124" stroke="#80868b" stroke-width="3"/><text x="804" y="357" font-size="30" fill="#bdc1c6">cm</text>
-<path d="M556 116v40" stroke="#a8c7fa" stroke-width="4"/><rect x="530" y="416" width="130" height="72" rx="12" fill="#a8c7fa"/><text x="595" y="463" text-anchor="middle" font-size="32" font-weight="600" fill="#062e6f">Go</text>
-</svg>

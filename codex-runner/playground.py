@@ -582,7 +582,7 @@ class HostedRunner:
             # BluPe's own website keeps submissions; a copy of this page cannot.
             raise RequestError(503, "Submit your website at https://playground.blupe.io/teleop/")
         teleop_files = {"page.css": "text/css", "submit.js": "text/javascript",
-            **{name + ".svg": "image/svg+xml" for name in ("keyboard", "drag", "numbers")}}
+            **{name + ".webp": "image/webp" for name in ("keyboard", "drag", "numbers")}}
         if method == "GET" and path.removeprefix("/static/teleop/") in teleop_files:
             await self.respond(send, 200, (ROOT / path[1:]).read_bytes(), teleop_files[path.rsplit("/", 1)[1]])
             return
