@@ -563,7 +563,7 @@ class HostedRunner:
             raise RequestError(421, "Unrecognized website host")
         if await self.public_extension(scope, receive, send, headers):
             return
-        if headers.get("sec-fetch-site") == "cross-site" and not (path in {"/", "/research", "/research/", "/hosted_works", "/hosted_works/", "/teleop", "/teleop/"} and method == "GET"):
+        if headers.get("sec-fetch-site") == "cross-site" and not (path in {"/", "/research", "/research/", "/hosted_works", "/hosted_works/", "/skydive", "/skydive/", "/teleop", "/teleop/"} and method == "GET"):
             raise RequestError(403, "Open the runner directly to continue")
         research_files = {"gallery.css": "text/css", "gallery.js": "text/javascript",
             **{name + ".webp": "image/webp" for name in (
@@ -576,11 +576,15 @@ class HostedRunner:
             await self.respond(send, 200, (ROOT / "static/research/index.html").read_bytes(), "text/html; charset=utf-8")
             return
         if method == "GET" and path in {"/teleop", "/teleop/"}:
+            await self.respond(send, 308, b"", "text/plain; charset=utf-8",
+                               [(b"location", b"/skydive/")])
+            return
+        if method == "GET" and path in {"/skydive", "/skydive/"}:
             await self.respond(send, 200, (ROOT / "static/teleop/index.html").read_bytes(), "text/html; charset=utf-8")
             return
         if method == "POST" and path == "/teleop/submit":
             # BluPe's own website keeps submissions; a copy of this page cannot.
-            raise RequestError(503, "Submit your website at https://playground.blupe.io/teleop/")
+            raise RequestError(503, "Submit your website at https://playground.blupe.io/skydive/")
         teleop_files = {"page.css": "text/css", "submit.js": "text/javascript",
             **{name + ".webp": "image/webp" for name in ("keyboard", "drag", "numbers")}}
         if method == "GET" and path.removeprefix("/static/teleop/") in teleop_files:

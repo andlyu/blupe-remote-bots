@@ -1,6 +1,6 @@
 # The Keyboard, Drag and Numbers sites
 
-Three static sites at `/teleop/keyboard/`, `/teleop/drag/` and `/teleop/numbers/`, each in its own folder under
+Three static sites at `/skydive/keyboard/`, `/skydive/drag/` and `/skydive/numbers/`, each in its own folder under
 `static/teleop/`. They share `drive.js` (cameras, taking a turn, sending) and `drive.css`. Production adds the reader for
 the cameras (`/synchronized-hd/reader.js`) and serves `/teleop/api/*` from `apps/blupe_web/teleop_drive.py` in blupe-evals.
 The page rules allow only files from this site: no inline scripts or styles, no other hosts.

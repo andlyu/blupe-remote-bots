@@ -60,9 +60,12 @@ class HostedTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_teleop_page_lists_three_approaches_without_robot_sessions(self):
         initial_apis = len(self.apis)
-        for route in ('/teleop', '/teleop/'):
+        for route in ('/skydive', '/skydive/'):
             code, body, _ = await self.call(route, extra={'sec-fetch-site':'cross-site'})
             self.assertEqual(code, 200)
+        for route in ('/teleop', '/teleop/'):
+            code, _, headers = await self.call(route, extra={'sec-fetch-site':'cross-site'})
+            self.assertEqual((code, headers[b'location']), (308, b'/skydive/'))
         self.assertEqual(body.count(b'<h2>'), 3)
         for name in ('keyboard', 'drag', 'numbers'):
             self.assertIn(f'/static/teleop/{name}.webp'.encode(), body)
@@ -70,7 +73,7 @@ class HostedTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual((await self.call('/static/teleop/index.html'))[0], 200)
         for name in ('page.css', 'submit.js'):
             self.assertEqual((await self.call('/static/teleop/' + name))[0], 200)
-        self.assertIn(b'/teleop/', (await self.call('/hosted_works/'))[1])
+        self.assertIn(b'"/skydive/"', (await self.call('/hosted_works/'))[1])
         self.assertEqual((await self.call('/teleop/submit', method='POST', payload={}))[0], 503)
         self.assertEqual(len(self.apis), initial_apis)
 

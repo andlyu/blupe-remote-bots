@@ -87,9 +87,9 @@ class Handler(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         path = path.split('?')[0]
         for site in SITES:
-            if path.rstrip('/') == '/teleop/' + site:
+            if path.rstrip('/') == '/skydive/' + site:
                 return str(ROOT / 'teleop' / site / 'index.html')
-        if path.rstrip('/') == '/teleop':
+        if path.rstrip('/') == '/skydive':
             return str(ROOT / 'teleop/index.html')
         relative = path.removeprefix('/static/')
         return str(ROOT / relative) if path.startswith('/static/') and '..' not in relative else str(ROOT / 'missing')
@@ -132,5 +132,5 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == '__main__':
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8801
-    print(f'http://127.0.0.1:{port}/teleop/keyboard/  /teleop/drag/  /teleop/numbers/   (pretend robot)', flush=True)
+    print(f'http://127.0.0.1:{port}/skydive/keyboard/  /skydive/drag/  /skydive/numbers/   (pretend robot)', flush=True)
     ThreadingHTTPServer(('127.0.0.1', port), Handler).serve_forever()

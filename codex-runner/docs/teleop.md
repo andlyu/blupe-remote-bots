@@ -1,8 +1,11 @@
 # Teleop/Skydive page
 
-`/teleop/` lists the ways a person can move the arms: Keyboard, Drag and Numbers. It is a static page in
+`/skydive/` lists the ways a person can move the arms: Keyboard, Drag and Numbers. It is a static page in
 `static/teleop/`, served by `HostedRunner` in `playground.py`, with the look of [Hosted Works](hosted-works.md)
 (it uses that gallery's stylesheet). It never opens a robot session.
+
+The pages used to be at `/teleop/`, which now redirects. The files (`static/teleop/`) and the addresses the pages call
+(`/teleop/api/`, `/teleop/video/`, `/teleop/submit`) keep that name.
 
 An approach without a website is a plain card marked "Coming soon". To add its website, follow the comment in
 `static/teleop/index.html`. The thumbnails are screenshots of the live
