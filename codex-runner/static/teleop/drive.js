@@ -3,75 +3,108 @@
 (() => {
   'use strict';
   const API = '/teleop/api/', BEAT_MS = 33, SLOW_MS = 700, NOTHING = {move: [0, 0, 0], turn: [0, 0, 0], grip: null, goal: null};
-  // Where each camera sits in the two streams: the Room stream everyone sees, and the quick one sent while someone drives.
-  const PARTS = {observer: 'Room', left: 'Left', top: 'Top', right: 'Right'};
-  const ROOM = {path: 'whep', w: 2560, h: 1080, observer: [0, 0, 1920, 1080], left: [1920, 0, 640, 360], top: [1920, 360, 640, 360], right: [1920, 720, 640, 360]};
-  const QUICK = {path: 'quick/whep', w: 1440, h: 810, observer: [0, 0, 960, 540], left: [0, 540, 480, 270], top: [480, 540, 480, 270], right: [960, 540, 480, 270]};
+  // Where each camera sits in the Room stream, which everyone sees. The driver also gets each camera by itself, with far less delay.
+  const PARTS = {observer: ['Room', 0, 0, 1920, 1080], left: ['Left', 1920, 0, 640, 360], top: ['Top', 1920, 360, 640, 360], right: ['Right', 1920, 720, 640, 360]};
+  const QUICK = ['observer', 'left', 'top', 'right'], HEAD = 18;
   const make = (tag, name, text) => { const e = document.createElement(tag); if (name) e.className = name; if (text) e.textContent = text; return e; };
   const button = (name, text) => { const e = make('button', name, text); e.type = 'button'; return e; };
 
-  /** One stream into a hidden video element; onPicture after each new picture. */
-  function watch(layout, onPicture) {
-    const video = document.createElement('video');
-    video.muted = video.playsInline = video.autoplay = true;
-    const feed = {video, layout, last: 0, close() { feed.closed = true; reader.close(); video.srcObject = null; }};
-    const next = () => video.requestVideoFrameCallback ? video.requestVideoFrameCallback(shown) : setTimeout(() => video.readyState > 1 ? shown() : next(), 33);
-    const shown = () => { if (feed.closed) return; feed.last = performance.now(); onPicture(feed); next(); };
-    const reader = new MediaMTXWebRTCReader({url: new URL('/teleop/video/' + layout.path, location.href).href, onError: () => {},   // it retries by itself
-      onTrack: event => {
-        // Show each picture as it arrives instead of saving some up for smoothness.
-        try { event.receiver.playoutDelayHint = 0; event.receiver.jitterBufferTarget = 0; } catch { /* older browser */ }
-        if (video.srcObject !== event.streams[0]) video.srcObject = event.streams[0];
-        video.play().catch(() => {});
-      }});
-    next();
-    return feed;
+  /** The driver's own cameras. show(name, picture, taken) for each new picture, as soon as it arrives. */
+  function quickVideo(id, show) {
+    let closed = false, abort = null;
+    const decoders = QUICK.map(name => {
+      const taken = new Map(); let decoder = null, whole = false;
+      return {
+        reset() { if (decoder && decoder.state !== 'closed') decoder.close(); decoder = null; whole = false; taken.clear(); },
+        feed(key, number, at, data) {
+          if (!decoder || decoder.state === 'closed') {
+            whole = false;
+            decoder = new VideoDecoder({error: () => abort?.abort(), output: picture => { show(name, picture, taken.get(picture.timestamp)); taken.delete(picture.timestamp); picture.close(); }});
+            decoder.configure({codec: 'avc1.42E01F', optimizeForLatency: true});
+          }
+          if (!key && !whole) return;
+          whole = true; taken.set(number, at); if (taken.size > 60) taken.delete(taken.keys().next().value);
+          decoder.decode(new EncodedVideoChunk({type: key ? 'key' : 'delta', timestamp: number, data}));
+        }};
+    });
+    async function play() {
+      abort = new AbortController();
+      const response = await fetch(API + 'video?id=' + encodeURIComponent(id), {signal: abort.signal, cache: 'no-store'});
+      if (!response.ok) throw new Error('no cameras');
+      const reader = response.body.getReader(); let rest = new Uint8Array(0);
+      for (;;) {
+        const {value, done} = await reader.read(); if (done) return;
+        const all = new Uint8Array(rest.length + value.length); all.set(rest); all.set(value, rest.length);
+        const view = new DataView(all.buffer); let at = 0;
+        while (all.length - at >= HEAD) {
+          const size = view.getUint32(at + 14, true); if (all.length - at < HEAD + size) break;
+          decoders[view.getUint8(at)]?.feed(view.getUint8(at + 1), view.getUint32(at + 2, true), view.getFloat64(at + 6, true), all.slice(at + HEAD, at + HEAD + size));
+          at += HEAD + size;
+        }
+        rest = all.slice(at);
+      }
+    }
+    (async () => {
+      while (!closed) {
+        try { await play(); } catch { /* the Room stream shows meanwhile */ }
+        decoders.forEach(d => d.reset());
+        if (!closed) await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    })();
+    return {close() { closed = true; abort?.abort(); }};
   }
-  let quicken = () => {};                                   // connect() says when this page is driving
+  let quicken = () => {};                                   // connect() passes this page's turn, or null
 
-  function cameras(box, names = Object.keys(PARTS)) {
-    const note = make('p', 'videoNote', 'Connecting to the cameras…'), views = make('div', 'views');
+  function cameras(box, names = ['observer', 'left', 'top', 'right']) {
+    const video = document.createElement('video'), note = make('p', 'videoNote', 'Connecting to the cameras…'), views = make('div', 'views');
+    video.muted = video.playsInline = video.autoplay = true;
     const screens = names.map(name => {
-      const label = PARTS[name], figure = make('figure'), canvas = make('canvas');
-      canvas.width = name === 'observer' ? 1280 : 640; canvas.height = canvas.width * 9 / 16;
+      const [label, x, y, w, h] = PARTS[name], figure = make('figure'), canvas = make('canvas');
+      canvas.width = Math.min(w, 1280); canvas.height = canvas.width * 9 / 16;
       canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', label + ' camera, live');
       figure.append(canvas, make('figcaption', '', label)); views.append(figure);
-      return {name, pen: canvas.getContext('2d'), canvas};
+      return {name, pen: canvas.getContext('2d'), canvas, x, y, w, h, quick: -Infinity, delays: []};
     });
     box.append(views, note);
-    let room = null, quick = null, last = 0;
-    const fresh = feed => Boolean(feed && performance.now() - feed.last < 1000);
-    const paint = feed => {
-      if (feed === room && fresh(quick)) return;
-      last = performance.now(); note.textContent = '';
-      const across = feed.video.videoWidth / feed.layout.w, down = feed.video.videoHeight / feed.layout.h;
-      for (const {name, pen, canvas} of screens) { const [x, y, w, h] = feed.layout[name]; pen.drawImage(feed.video, x * across, y * down, w * across, h * down, 0, 0, canvas.width, canvas.height); }
+    let last = 0;
+    const paint = () => {
+      const now = last = performance.now(); note.textContent = '';
+      const across = video.videoWidth / 2560, down = video.videoHeight / 1080;
+      // A camera that arrives the quick way is never painted over with the older picture.
+      for (const s of screens) if (now - s.quick > 1000) s.pen.drawImage(video, s.x * across, s.y * down, s.w * across, s.h * down, 0, 0, s.canvas.width, s.canvas.height);
+      next();
     };
-    if (window.MediaMTXWebRTCReader && window.RTCPeerConnection) {
-      room = watch(ROOM, paint);
-      quicken = on => { if (on && !quick) quick = watch(QUICK, paint); else if (!on && quick) { quick.close(); quick = null; } };
-    } else note.textContent = 'This browser cannot show the live cameras.';
+    const next = () => video.requestVideoFrameCallback ? video.requestVideoFrameCallback(paint) : setTimeout(() => video.readyState > 1 ? paint() : next(), 60);
+    next();
+    const show = (name, picture, taken) => {
+      const s = screens.find(s => s.name === name); if (!s) return;
+      s.pen.drawImage(picture, 0, 0, s.canvas.width, s.canvas.height);
+      s.quick = last = performance.now(); note.textContent = '';
+      if (taken) { s.delays.push(Date.now() - taken); if (s.delays.length > 3000) s.delays.shift(); }
+    };
+    let reader = null, quick = null, turn = null;
+    const connect = () => {
+      reader = new MediaMTXWebRTCReader({url: new URL('/teleop/video/whep', location.href).href, onError: () => {},   // it retries by itself
+        onTrack: event => { if (video.srcObject !== event.streams[0]) video.srcObject = event.streams[0]; video.play().catch(() => {}); }});
+    };
+    const able = window.MediaMTXWebRTCReader && window.RTCPeerConnection;
+    if (able) connect();
+    else note.textContent = 'This browser cannot show the live cameras.';
+    Teleop.delays = () => Object.fromEntries(screens.map(s => [s.name, s.delays.slice()]));   // ms from camera to drawn, by this computer's clock (the next screen refresh adds up to 17); for measuring
+    quicken = id => {
+      if (id === turn || !window.VideoDecoder) return;
+      quick?.close(); turn = id; quick = id ? quickVideo(id, show) : null;
+    };
+    // Once every camera here arrives the quick way, stop the Room stream: both at once slow each other down.
+    setInterval(() => {
+      const now = performance.now(), all = screens.every(s => now - s.quick < 1000), none = screens.some(s => now - s.quick > 2000);
+      if (reader && quick && all) { reader.close(); reader = null; video.srcObject = null; }
+      else if (!reader && none && able) connect();
+    }, 500);
     const started = performance.now();
-    setInterval(() => { if (!document.hidden && room && performance.now() - Math.max(last, started) > 4000) note.textContent = last ? 'The cameras stopped. Reconnecting…' : 'The cameras are not answering yet.'; }, 1000);
-    addEventListener('pagehide', () => { room?.close(); quick?.close(); });
-
-    // The quick stream says when each picture was taken, in blocks beside the Room picture.
-    const strip = make('canvas'); strip.width = 384; strip.height = 96;
-    const reading = strip.getContext('2d', {willReadFrequently: true});
-    function delays() {
-      if (!fresh(quick)) return null;
-      reading.drawImage(quick.video, 960, 0, 384, 96, 0, 0, 384, 96);
-      const {data} = reading.getImageData(0, 0, 384, 96), now = Date.now(), result = {};
-      ['observer', 'left', 'top', 'right'].forEach((name, i) => {
-        const bytes = new Uint8Array(8);
-        for (let bit = 0; bit < 64; bit++) if (data[4 * (((i * 2 + (bit >> 5)) * 12 + 6) * 384 + (bit & 31) * 12 + 6)] > 127) bytes[bit >> 3] |= 128 >> (bit & 7);
-        let crc = 0;
-        for (const byte of bytes.subarray(0, 7)) { crc ^= byte; for (let k = 0; k < 8; k++) crc = crc & 128 ? (crc << 1 ^ 7) & 255 : crc << 1; }
-        if (bytes[0] === 0xd5 && crc === bytes[7]) result[name] = now - bytes.subarray(1, 7).reduce((sum, byte) => sum * 256 + byte, 0);
-      });
-      return result;
-    }
-    return {live: () => performance.now() - last < 1500, quick: () => fresh(quick), delays};
+    setInterval(() => { if (!document.hidden && (reader || quick) && performance.now() - Math.max(last, started) > 4000) note.textContent = last ? 'The cameras stopped. Reconnecting…' : 'The cameras are not answering yet.'; }, 1000);
+    addEventListener('pagehide', () => { reader?.close(); quick?.close(); });
+    return {live: () => performance.now() - last < 1500};
   }
 
   /** bar: element for the Start/Stop row. wish(): what the page wants right now, or {} for nothing.
@@ -126,7 +159,7 @@
       state = {...answer, robot: answer.robot || {}};
       if (id && !state.mine) { id = null; keep('teleopTurn'); }
       if (was !== driving()) { waiting.clear(); hold(''); }
-      quicken(state.mine && state.phase !== 'parking');
+      quicken(state.mine ? id : null);
       draw(); onState(state);
     }
     start.onclick = async () => {
