@@ -1,0 +1,29 @@
+/* The Numbers site; load after teleop/drive.css. */
+.intro a { color:var(--blue); }
+#drive:focus { outline:none; }
+#controls { min-width:0; margin:0; padding:0; border:0; }
+/* Stop stays in sight however far down the numbers someone is. */
+.goalTop { position:sticky; top:0; z-index:1; margin-top:-20px; padding:20px 0 12px; background:#303134; }
+.goalStatus { min-height:24px; margin:0 0 12px; font-size:16px; line-height:1.5; }
+.goalStatus.alert { color:#f2b8b5; }
+.goalButtons { display:flex; flex-wrap:wrap; gap:8px; }
+.goalTop .button { min-width:96px; }
+.field { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; align-items:center; padding:8px 0; border-top:1px solid #3c4043; }
+.field:first-child { margin-top:20px; }
+.field label { display:block; font-size:15px; font-weight:500; line-height:1.4; }
+.field small { display:block; color:var(--muted); font-size:13px; line-height:1.5; }
+.field .now { color:#f1f3f4; font-variant-numeric:tabular-nums; }
+.stepper { display:flex; align-items:center; border:1px solid #80868b; border-radius:8px; background:#202124; }
+.stepper:focus-within { outline:3px solid #8ab4f8; outline-offset:2px; }
+.stepper input { width:64px; height:42px; padding:0; border:0; background:transparent; color:#f1f3f4; font:inherit; font-size:16px; text-align:right; font-variant-numeric:tabular-nums; }
+.stepper input:focus { outline:none; }
+.stepper span { width:30px; padding-left:5px; color:var(--muted); font-size:14px; }
+.stepper button { width:44px; height:42px; padding:0; border:0; border-radius:7px; background:transparent; color:#f1f3f4; font:inherit; font-size:20px; cursor:pointer; }
+.stepper button:hover { background:#3c4043; }
+.field.wrong .stepper { border-color:#f2b8b5; }
+.fieldError { grid-column:1/-1; margin:0; color:#f2b8b5; font-size:14px; line-height:1.5; }
+.fieldError:empty { display:none; }
+#controls:disabled .field,#controls:disabled .keysHint { opacity:.55; }
+#controls:disabled .stepper button { cursor:default; background:transparent; }
+.keysHint { margin:8px 0 0; color:var(--muted); font-size:13px; line-height:1.5; }
+@media(max-width:600px) { .panel { padding:16px; } .goalTop { margin-top:-16px; padding-top:16px; } .stepper input { width:56px; } .field { scroll-margin-top:140px; } .keysHint { display:none; } }
