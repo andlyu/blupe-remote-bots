@@ -30,6 +30,11 @@ const drive = Teleop.connect({bar, wish, onHold, onState});
   moves one arm at a time and describes only that one.
 - `drive.arm`, `drive.driving()`, `drive.state`, `drive.hold(why)`, `drive.setArm(name)`.
 
+Start driving first asks for a name, an email and "What are you trying to do?", and checks the email with a six-digit code.
+`drive.js` does this for every page, so a page needs no code for it. A browser is remembered for 30 days; after that only the last
+question is asked. In production `apps/blupe_web/teleop_visitors.py` in blupe-evals answers `/teleop/visitor/*`, and the
+robot cannot be started without it. In the preview the code is 123456.
+
 ## What the robot understands
 
 Lengths are metres in the robot's room: x forward, y left, z up. Speeds are the robot's own: 5 cm/s, 29°/s.

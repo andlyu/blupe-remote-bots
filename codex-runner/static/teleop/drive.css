@@ -25,4 +25,17 @@ main.drive { padding-top:20px; }
 .armSwitch button { min-height:42px; padding:0 16px; border:0; background:transparent; color:#f1f3f4; font:inherit; font-size:15px; cursor:pointer; }
 .armSwitch button[aria-pressed=true] { background:var(--blue); color:#18345b; }
 .armSwitch button:focus-visible { outline-offset:-4px; }
+.whoDialog { width:min(480px,calc(100% - 32px)); }
+.whoDialog [hidden] { display:none; }
+.whoDialog .closePreview { font-size:24px; line-height:1; }
+.whoForm { display:grid; gap:16px; padding:4px 20px 20px; overflow:auto; }
+.whoField { display:grid; gap:6px; font-size:15px; }
+.whoField input,.whoField textarea { width:100%; min-height:44px; padding:10px 12px; border:1px solid #80868b; border-radius:8px; background:#202124; color:#f1f3f4; font:inherit; font-size:16px; line-height:1.4; resize:vertical; }
+.whoField :focus-visible { outline-offset:0; }
+.whoKnown,.whoNote,.whoProblem { margin:0; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+.whoNote { color:var(--muted); }
+.whoProblem { color:#f2b8b5; }
+.whoProblem:empty { display:none; }
+.whoRow { display:flex; flex-wrap:wrap; gap:12px; }
+.linkButton { min-height:44px; padding:0 4px; border:0; background:none; color:var(--blue); font:inherit; text-decoration:underline; cursor:pointer; }
 @media(max-width:900px) { .driveLayout { grid-template-columns:minmax(0,1fr); } main.drive { padding:16px 16px 32px; } .views { max-width:max(320px,62vh); } }

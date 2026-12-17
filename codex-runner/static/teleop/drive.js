@@ -1,4 +1,4 @@
-// What the Keyboard, Drag and Numbers sites share: cameras, taking a turn, and sending what is wanted.
+// What the Keyboard, Drag and Numbers sites share: cameras, who is driving, taking a turn, and sending what is wanted.
 // See docs/teleop-sites.md. A page says what it wants right now; the robot holds still when that stops.
 (() => {
   'use strict';
@@ -107,6 +107,81 @@
     return {live: () => performance.now() - last < 1500};
   }
 
+  /** Asks who is driving and what for, and checks the email with a code once a month. begin(purpose) asks for the arms. */
+  function visitorForm(begin) {
+    const dialog = make('dialog', 'whoDialog'), head = make('div', 'previewToolbar'), title = make('h2', '', 'Before you drive');
+    const close = button('closePreview', '×'); close.setAttribute('aria-label', 'Close'); close.onclick = () => dialog.close();
+    title.id = 'whoTitle'; dialog.setAttribute('aria-labelledby', title.id); head.append(title, close);
+    const field = (text, tag, settings) => {
+      const box = make('div', 'whoField'), label = make('label', '', text), input = Object.assign(make(tag), settings);
+      input.id = label.htmlFor = 'who-' + settings.name; input.required = true; box.append(label, input); return {box, input};
+    };
+    const form = (...parts) => { const f = make('form', 'whoForm'); f.noValidate = true; f.append(...parts); return f; };
+    const alert = () => { const p = make('p', 'whoProblem'); p.setAttribute('role', 'alert'); return p; };
+    const go = text => { const b = button('button primary', text); b.type = 'submit'; return b; };
+
+    const known = make('p', 'whoKnown'), knownText = make('span'), other = button('linkButton', 'Not you?'); known.append(knownText, ' ', other);
+    const name = field('Your name', 'input', {name: 'name', type: 'text', autocomplete: 'name', maxLength: 32});
+    const email = field('Your email', 'input', {name: 'email', type: 'email', autocomplete: 'email', maxLength: 254});
+    const purpose = field('What are you trying to do?', 'textarea', {name: 'purpose', rows: 2, maxLength: 300});
+    const next = go('Email me a code'), problem = alert();
+    const about = form(known, name.box, email.box, purpose.box, make('p', 'whoNote', 'We save your answers with your turn. Other visitors can’t see them.'), problem, next);
+
+    const sent = make('p', 'whoNote'), code = field('Six-digit code', 'input', {name: 'code', type: 'text', inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 6});
+    const check = go('Start driving'), back = button('button', 'Change email or resend'), codeProblem = alert(), row = make('div', 'whoRow');
+    row.append(check, back); const confirm = form(sent, code.box, codeProblem, row);
+    dialog.append(head, about, confirm); document.body.append(dialog);
+
+    let verified = false, ticket = '';
+    const ask = async (path, body) => {
+      const response = await fetch('/teleop/visitor/' + path, {method: body ? 'POST' : 'GET', cache: 'no-store',
+        ...(body && {headers: {'content-type': 'application/json'}, body: JSON.stringify(body)})}).catch(() => null);
+      const answer = await response?.json().catch(() => null);
+      if (!response?.ok || !answer) throw new Error(answer?.error || 'BluPe did not answer. Check your connection.');
+      return answer;
+    };
+    function show(step, text = '') {
+      about.hidden = step !== about; confirm.hidden = step !== confirm;
+      known.hidden = !verified; name.box.hidden = email.box.hidden = verified;
+      next.textContent = verified ? 'Start driving' : 'Email me a code';
+      problem.textContent = step === about ? text : ''; codeProblem.textContent = step === confirm ? text : '';
+      const first = step === confirm ? code.input : [name, email, purpose].find(f => !f.box.hidden && !f.input.value) || purpose;
+      (first.input || first).focus();
+    }
+    function learn(me) {
+      verified = me.verified;
+      if (verified) { knownText.textContent = `Driving as ${me.name} (${me.email}).`; name.input.value = me.name; email.input.value = me.email; purpose.input.value ||= me.purpose; }
+    }
+    const working = (f, step, work) => async event => {
+      event?.preventDefault();
+      const buttons = f.querySelectorAll('button'); buttons.forEach(b => { b.disabled = true; });
+      let text = null;
+      try { await work(); } catch (error) { text = error.message; }
+      buttons.forEach(b => { b.disabled = false; });
+      if (text !== null && dialog.open) show(step, text);
+    };
+    const begun = () => { dialog.close(); begin(purpose.input.value.trim()); };
+    about.onsubmit = working(about, about, async () => {
+      const missing = [[name, 'Enter your name.'], [email, 'Enter your email.'], [purpose, 'Tell us what you are trying to do.']].find(([f]) => !f.box.hidden && !f.input.value.trim());
+      if (missing) { missing[0].input.value = ''; throw new Error(missing[1]); }
+      if (verified) return begun();
+      ticket = (await ask('code', {name: name.input.value, email: email.input.value, purpose: purpose.input.value})).ticket;
+      sent.textContent = `We sent a code to ${email.input.value.trim()}. It works for 10 minutes. Check your spam folder if you don’t see it.`;
+      code.input.value = ''; show(confirm);
+    });
+    confirm.onsubmit = working(confirm, confirm, async () => {
+      learn(await ask('verify', {ticket, code: code.input.value.trim(), name: name.input.value})); begun();
+    });
+    back.onclick = () => show(about);
+    other.onclick = working(about, about, async () => { await ask('forget', {}); verified = false; name.input.value = email.input.value = purpose.input.value = ''; show(about); });
+    return {async open(text = '') {
+      let problem = text;
+      try { learn(await ask('me')); } catch (error) { problem ||= error.message; }
+      if (!dialog.open) dialog.showModal();
+      show(about, problem);
+    }};
+  }
+
   /** bar: element for the Start/Stop row. wish(): what the page wants right now, or {} for nothing.
    *  onHold(why): drop whatever is wanted; it counts again only once wish() has been empty.
    *  onState(state): after every answer.  bothArms: the page shows both arms and picks one itself. */
@@ -164,12 +239,17 @@
       quicken(state.mine ? id : null);
       draw(); onState(state);
     }
-    start.onclick = async () => {
+    const who = visitorForm(begin);
+    start.onclick = async () => { busy = 'who'; problem = ''; draw(); await who.open(); busy = ''; draw(); };
+    async function begin(purpose) {
       busy = 'start'; problem = ''; draw();
-      try { const answer = await ask('start', {arm}); id = answer.id; keep('teleopTurn', id); seq = newest = 0; busy = ''; take(answer); }
-      catch (error) { problem = error.message; setTimeout(() => { problem = ''; draw(); }, 6000); }
+      try { const answer = await ask('start', {arm, purpose}); id = answer.id; keep('teleopTurn', id); seq = newest = 0; busy = ''; take(answer); }
+      catch (error) {
+        if (error.code === 401) who.open(error.message);
+        else { problem = error.message; setTimeout(() => { problem = ''; draw(); }, 6000); }
+      }
       busy = ''; draw();
-    };
+    }
     stop.onclick = async () => {
       busy = 'end'; hold('');
       try { take(await ask('end', {id})); } catch (error) { problem = error.message; setTimeout(() => { problem = ''; draw(); }, 6000); }

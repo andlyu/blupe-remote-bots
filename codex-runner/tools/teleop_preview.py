@@ -2,7 +2,8 @@
 """Preview the Keyboard, Drag and Numbers sites with a pretend robot: python3 tools/teleop_preview.py [port]
 
 It answers like BluPe's teleop service (docs/teleop-sites.md) and moves a made-up fingertip at the real speeds.
-There are no cameras, and the joints it reports do not move. Nothing here can reach a robot.
+There are no cameras, and the joints it reports do not move. Nothing here can reach a robot or send an email: the code
+is always 123456.
 """
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -75,7 +76,7 @@ class Pretend:
             self.grips[self.arm] += min(max(grip - self.grips[self.arm], -.29 * dt), .29 * dt)
 
 
-ROBOT = Pretend()
+ROBOT, VISITOR = Pretend(), dict(verified=False)
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -106,16 +107,32 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers(); self.wfile.write(data)
 
     def do_GET(self):
+        if self.path == '/teleop/visitor/me':
+            return self.answer(VISITOR)
         if self.path.startswith('/teleop/api/status'):
             with ROBOT.lock:
                 return self.answer(ROBOT.state(self.path.partition('id=')[2] or None))
         super().do_GET()
 
+    def visitor(self, name, body):
+        if name == 'code':
+            VISITOR.update(name=body['name'], email=body['email'], purpose='')
+            return self.answer(dict(ticket='pretend'))
+        if name == 'verify' and body['code'] != '123456':
+            return self.answer(dict(error='That code did not match. Try again.'), 400)
+        VISITOR['verified'] = name == 'verify'
+        self.answer(VISITOR)
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+        if self.path.startswith('/teleop/visitor/'):
+            return self.visitor(self.path.removeprefix('/teleop/visitor/'), body)
         with ROBOT.lock:
             name = self.path.removeprefix('/teleop/api/')
             if name == 'start':
+                if not VISITOR['verified']:
+                    return self.answer(dict(error='Verify your email before you drive.'), 401)
+                VISITOR['purpose'] = body['purpose']
                 if ROBOT.state()['phase'] != 'free':
                     return self.answer(dict(error='Someone else is driving.'), 409)
                 ROBOT.__init__()
