@@ -25,3 +25,4 @@
 .visitWebsite:disabled { opacity:.6; cursor:default; }
 @media(max-width:600px) { #submitForm,#submitDone { padding:4px 16px 16px; } .submitFooter { flex-direction:column; align-items:stretch; } .submitFooter p:empty { display:none; } }
 .sourceLink { display:inline-flex; align-items:center; min-height:44px; color:var(--blue); font-size:14px; }
+a.work .thumbnail { outline:1px solid #3c4043; }
