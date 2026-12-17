@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Three ways to move the BluPe robot arms yourself: keyboard, drag or numbers.">
+  <title>Teleop/Skydive · BluPe</title>
+  <link rel="stylesheet" href="/static/research/gallery.css?v=055404669ee3f9e2">
+  <link rel="stylesheet" href="/static/teleop/page.css">
+  <script src="/static/teleop/submit.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#approaches">Skip to the approaches</a>
+  <header class="siteHeader">
+    <a class="brand" href="/">BluPe</a>
+    <nav aria-label="Main navigation">
+      <a href="/">Robot room</a>
+      <a href="https://blupe.io/docs/robot-api/" target="_blank" rel="noopener noreferrer">API</a>
+      <a href="/hosted_works/">Hosted Works</a>
+      <a href="/teleop/" aria-current="page">Teleop/Skydive</a>
+    </nav>
+  </header>
+  <main id="approaches">
+    <div class="galleryHeading">
+      <h1>Teleop/Skydive</h1>
+      <p>Three ways to move the robot arms yourself.</p>
+    </div>
+    <!-- When an approach has a website, replace its <div class="work"> with
+         <a class="work" href="https://…" target="_blank" rel="noopener noreferrer"> and drop the "Coming soon" label. -->
+    <ul class="gallery" aria-label="Ways to move the arms">
+      <li><div class="work">
+        <div class="thumbnail"><img src="/static/teleop/keyboard.svg" width="1200" height="562" alt="Drawing of the keys that move, raise and rotate an arm"><span class="soon">Coming soon</span></div>
+        <h2>Keyboard</h2><p>Hold a key to move, rotate or grip</p>
+      </div></li>
+      <li><div class="work">
+        <div class="thumbnail"><img src="/static/teleop/drag.svg" width="1200" height="562" alt="Drawing of a cursor dragging a gripper to a new place"><span class="soon">Coming soon</span></div>
+        <h2>Drag</h2><p>Pull a 3D model of the gripper with your cursor</p>
+      </div></li>
+      <li><div class="work">
+        <div class="thumbnail"><img src="/static/teleop/numbers.svg" width="1200" height="562" alt="Drawing of X, Y and Z fields and a Go button"><span class="soon">Coming soon</span></div>
+        <h2>Numbers</h2><p>Type the position you want the gripper to reach</p>
+      </div></li>
+      <li><button class="work addWork" type="button" id="addWebsite" aria-haspopup="dialog">
+        <span class="thumbnail"><svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span class="addTitle">Add yours</span><span class="addText">Submit a website for moving the arms</span>
+      </button></li>
+    </ul>
+  </main>
+  <dialog id="submitDialog" aria-labelledby="submitTitle">
+    <div class="previewToolbar">
+      <h2 id="submitTitle">Add your website</h2>
+      <button class="closePreview" id="closeSubmit" type="button" aria-label="Close"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+    <form id="submitForm" novalidate>
+      <ol class="steps">
+        <li><h3>Start with the harness</h3>
+          <p>The harness is a set of instructions and checks for connecting your project to the robot. Add it to your project before you build.</p>
+          <a href="https://github.com/andlyu/blupe-remote-bots/blob/main/codex-runner/integration-harness/README.md" target="_blank" rel="noopener noreferrer">Open the harness</a></li>
+        <li><h3><label for="submitWebsite">Submit your website</label></h3>
+          <p id="websiteHelp">Give the public address where people can open it.</p>
+          <input id="submitWebsite" name="website" type="url" inputmode="url" autocomplete="url" maxlength="300" placeholder="https://" required aria-describedby="websiteHelp websiteError">
+          <p class="fieldError" id="websiteError"></p></li>
+        <li><h3><label for="submitEmail">Leave your email</label></h3>
+          <p id="emailHelp">We’ll email you when your website is approved.</p>
+          <input id="submitEmail" name="email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" required aria-describedby="emailHelp emailError">
+          <p class="fieldError" id="emailError"></p></li>
+      </ol>
+      <div class="submitFooter"><p id="submitError" role="alert"></p><button class="visitWebsite" id="sendWebsite" type="submit">Submit for approval</button></div>
+    </form>
+    <div id="submitDone" hidden><h3 tabindex="-1">Website submitted</h3><p></p><button class="visitWebsite" type="button" id="doneSubmit">Done</button></div>
+  </dialog>
+</body>
+</html>

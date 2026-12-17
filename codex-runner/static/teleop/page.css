@@ -1,0 +1,26 @@
+.soon { position:absolute; bottom:12px; left:12px; padding:7px 11px; border-radius:8px; background:#202124; color:#f1f3f4; font-size:12px; }
+@media(hover:hover) { div.work:hover .thumbnail { transform:none; box-shadow:0 8px 20px #0002; } }
+.addWork { width:100%; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.addWork .thumbnail { display:grid; place-items:center; border:2px dashed #80868b; color:var(--blue); background:transparent; box-shadow:none; }
+.addTitle,.addText { display:block; }
+.addTitle { margin:16px 0 5px; font-size:18px; font-weight:500; line-height:1.3; }
+.addText { color:var(--muted); font-size:14px; line-height:1.5; }
+#submitDialog { width:min(560px,calc(100% - 32px)); }
+#submitForm,#submitDone { overflow:auto; padding:4px 24px 24px; }
+.steps { list-style:none; margin:0; padding:0; counter-reset:step; }
+.steps li { position:relative; padding:0 0 24px 44px; counter-increment:step; }
+.steps li::before { content:counter(step); position:absolute; left:0; top:0; display:grid; place-items:center; width:28px; height:28px; border-radius:50%; background:#3c4043; color:var(--blue); font-size:14px; font-weight:600; }
+.steps h3,#submitDone h3 { margin:0 0 6px; font-size:16px; font-weight:500; line-height:1.75; }
+#submitDone h3:focus { outline:none; }
+.steps p,#submitDone p { margin:0 0 10px; color:var(--muted); font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+.steps a { color:var(--blue); font-size:14px; }
+.steps input { width:100%; min-height:44px; padding:10px 12px; border:1px solid #80868b; border-radius:8px; background:#202124; color:#f1f3f4; font:inherit; font-size:16px; }
+.steps input::placeholder { color:#9aa0a6; }
+.steps input[aria-invalid=true] { border-color:#f2b8b5; }
+.steps .fieldError { margin:6px 0 0; color:#f2b8b5; }
+.fieldError:empty { display:none; }
+.submitFooter { display:flex; align-items:center; justify-content:flex-end; gap:16px; }
+.submitFooter p { flex:1; margin:0; color:#f2b8b5; font-size:14px; line-height:1.5; }
+.visitWebsite { border:0; font-family:inherit; cursor:pointer; }
+.visitWebsite:disabled { opacity:.6; cursor:default; }
+@media(max-width:600px) { #submitForm,#submitDone { padding:4px 16px 16px; } .submitFooter { flex-direction:column; align-items:stretch; } .submitFooter p:empty { display:none; } }

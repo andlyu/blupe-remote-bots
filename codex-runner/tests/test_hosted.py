@@ -58,6 +58,22 @@ class HostedTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.app.visitors)
         self.assertEqual(len(self.apis), initial_apis)
 
+    async def test_teleop_page_lists_three_approaches_without_robot_sessions(self):
+        initial_apis = len(self.apis)
+        for route in ('/teleop', '/teleop/'):
+            code, body, _ = await self.call(route, extra={'sec-fetch-site':'cross-site'})
+            self.assertEqual(code, 200)
+        self.assertEqual(body.count(b'<h2>'), 3)
+        for name in ('keyboard', 'drag', 'numbers'):
+            self.assertIn(f'/static/teleop/{name}.svg'.encode(), body)
+            self.assertEqual((await self.call(f'/static/teleop/{name}.svg'))[0], 200)
+        self.assertNotEqual((await self.call('/static/teleop/index.html'))[0], 200)
+        for name in ('page.css', 'submit.js'):
+            self.assertEqual((await self.call('/static/teleop/' + name))[0], 200)
+        self.assertIn(b'/teleop/', (await self.call('/hosted_works/'))[1])
+        self.assertEqual((await self.call('/teleop/submit', method='POST', payload={}))[0], 503)
+        self.assertEqual(len(self.apis), initial_apis)
+
     async def test_task_suggestions_follow_robot_and_saved_overrides_without_starting_run(self):
         from remote_yam.task_suggestions import DEFAULTS, save_suggestions
         path = self.app.root / 'task-suggestions.sqlite3'

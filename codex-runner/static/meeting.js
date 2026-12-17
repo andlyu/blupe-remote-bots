@@ -47,6 +47,9 @@
   hostedWorksLink.href = '/hosted_works/';
   hostedWorksLink.target = '_blank'; hostedWorksLink.rel = 'noopener noreferrer';
   header.querySelector('.intro').append(hostedWorksLink);
+  const teleopLink = hostedWorksLink.cloneNode();
+  teleopLink.textContent = 'Teleop/Skydive'; teleopLink.href = '/teleop/';
+  header.querySelector('.intro').append(teleopLink);
   const spectatorPrompt = document.createElement('p');
   spectatorPrompt.id = 'meetingSpectatorPrompt';
   spectatorPrompt.className = 'meetingSpectatorPrompt';
