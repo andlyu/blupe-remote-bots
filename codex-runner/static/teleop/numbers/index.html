@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Type the position a BluPe robot gripper should reach, and the real arm goes there.">
+  <title>Numbers · BluPe</title>
+  <link rel="stylesheet" href="/static/research/gallery.css">
+  <link rel="stylesheet" href="/static/teleop/drive.css">
+  <link rel="stylesheet" href="/static/teleop/numbers/numbers.css">
+  <script src="/synchronized-hd/reader.js" defer></script>
+  <script src="/static/teleop/drive.js" defer></script>
+  <script src="/static/teleop/numbers/angles.js" defer></script>
+  <script src="/static/teleop/numbers/numbers.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#drive">Skip to the controls</a>
+  <header class="siteHeader">
+    <a class="brand" href="/">BluPe</a>
+    <nav aria-label="Main navigation">
+      <a href="/">Robot room</a>
+      <a href="https://blupe.io/docs/robot-api/" target="_blank" rel="noopener noreferrer">API</a>
+      <a href="/hosted_works/">Hosted Works</a>
+      <a href="/teleop/" aria-current="true">Teleop/Skydive</a>
+    </nav>
+  </header>
+  <main class="drive" id="drive" tabindex="-1">
+    <h1>Numbers</h1>
+    <p class="intro">Type where each gripper should go, then press Go. If you change both, the left arm moves first. <a href="/teleop/">Other ways to move the arms</a></p>
+    <div id="bar"></div>
+    <div class="driveLayout">
+      <section id="cameras" aria-label="Live cameras"></section>
+      <form class="panel" id="goal" novalidate autocomplete="off" aria-label="Where the grippers should go">
+        <fieldset id="controls" disabled>
+          <div class="goalTop">
+            <p class="goalStatus" id="goalStatus" role="status"></p>
+            <div class="goalButtons"><button class="button primary" type="submit">Go</button><button class="button" type="button" id="stopGoal">Stop</button><button class="button" type="button" id="useCurrent">Use current numbers</button></div>
+          </div>
+          <div id="fields"></div>
+          <p class="keysHint">Up and down arrow keys change a number. Enter is Go, Escape is Stop.</p>
+        </fieldset>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

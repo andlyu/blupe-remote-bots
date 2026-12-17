@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Drag a 3D gripper with your cursor and the real BluPe robot arm follows.">
+  <title>Drag · BluPe</title>
+  <link rel="stylesheet" href="/static/research/gallery.css">
+  <link rel="stylesheet" href="/static/teleop/drive.css">
+  <link rel="stylesheet" href="/static/teleop/drag/drag.css">
+  <script src="/synchronized-hd/reader.js" defer></script>
+  <script src="/static/teleop/drive.js" defer></script>
+  <script src="/static/teleop/drag/three-r160.min.js" defer></script>
+  <script src="/static/teleop/drag/arms.js" defer></script>
+  <script src="/static/teleop/drag/view.js" defer></script>
+  <script src="/static/teleop/drag/drag.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#drive">Skip to the controls</a>
+  <header class="siteHeader">
+    <a class="brand" href="/">BluPe</a>
+    <nav aria-label="Main navigation">
+      <a href="/">Robot room</a>
+      <a href="https://blupe.io/docs/robot-api/" target="_blank" rel="noopener noreferrer">API</a>
+      <a href="/hosted_works/">Hosted Works</a>
+      <a href="/teleop/" aria-current="true">Teleop/Skydive</a>
+    </nav>
+  </header>
+  <main class="drive" id="drive">
+    <h1>Drag</h1>
+    <p class="intro">Pull the blue gripper where you want it and the real arm follows. <a href="/teleop/">See the other ways to drive</a></p>
+    <div id="bar"></div>
+    <div class="driveLayout">
+      <section aria-label="3D view and controls">
+        <div class="stage">
+          <canvas id="view" tabindex="0" role="application" aria-label="3D view of both arms. Arrow keys move the target." aria-describedby="keys" aria-busy="true"></canvas>
+          <p id="noView" hidden></p>
+          <p id="hint" aria-hidden="true"></p>
+          <button class="button" id="reset" type="button">Reset view</button>
+        </div>
+        <p class="follow"><span id="follow" role="status"></span> <span id="left" aria-hidden="true"></span></p>
+        <div class="moves">
+          <button class="button" id="open" type="button" disabled>Open gripper</button>
+          <button class="button" id="close" type="button" disabled>Close gripper</button>
+          <button class="button" id="home" type="button" disabled>Back to the start pose</button>
+          <button class="button" id="here" type="button" disabled>Stop here</button>
+        </div>
+      </section>
+      <section class="live" aria-label="Live cameras"><div id="cameras"></div></section>
+      <div id="howTo">
+        <ul class="tips">
+          <li>Drag the blue gripper to move it along the table.</li>
+          <li>Drag the arrow to raise or lower it, and the rings to rotate it.</li>
+          <li>Drag empty space to look around. Scroll or pinch to zoom.</li>
+        </ul>
+        <details><summary>Use the keyboard instead</summary>
+          <p id="keys">Click the 3D view first. The arrow keys move the gripper 1 cm, and Page Up and Page Down raise and lower it. Hold Shift with the same keys to rotate it. Escape stops the arm.</p></details>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

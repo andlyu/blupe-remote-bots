@@ -563,7 +563,7 @@ class HostedRunner:
             raise RequestError(421, "Unrecognized website host")
         if await self.public_extension(scope, receive, send, headers):
             return
-        if headers.get("sec-fetch-site") == "cross-site" and not (path in {"/", "/research", "/research/", "/hosted_works", "/hosted_works/"} and method == "GET"):
+        if headers.get("sec-fetch-site") == "cross-site" and not (path in {"/", "/research", "/research/", "/hosted_works", "/hosted_works/", "/teleop", "/teleop/"} and method == "GET"):
             raise RequestError(403, "Open the runner directly to continue")
         research_files = {"gallery.css": "text/css", "gallery.js": "text/javascript",
             **{name + ".webp": "image/webp" for name in (
@@ -574,6 +574,17 @@ class HostedRunner:
             return
         if method == "GET" and path in {"/hosted_works", "/hosted_works/"}:
             await self.respond(send, 200, (ROOT / "static/research/index.html").read_bytes(), "text/html; charset=utf-8")
+            return
+        if method == "GET" and path in {"/teleop", "/teleop/"}:
+            await self.respond(send, 200, (ROOT / "static/teleop/index.html").read_bytes(), "text/html; charset=utf-8")
+            return
+        if method == "POST" and path == "/teleop/submit":
+            # BluPe's own website keeps submissions; a copy of this page cannot.
+            raise RequestError(503, "Submit your website at https://playground.blupe.io/teleop/")
+        teleop_files = {"page.css": "text/css", "submit.js": "text/javascript",
+            **{name + ".svg": "image/svg+xml" for name in ("keyboard", "drag", "numbers")}}
+        if method == "GET" and path.removeprefix("/static/teleop/") in teleop_files:
+            await self.respond(send, 200, (ROOT / path[1:]).read_bytes(), teleop_files[path.rsplit("/", 1)[1]])
             return
         if method == "GET" and path.startswith("/static/research/"):
             name = path.removeprefix("/static/research/")
