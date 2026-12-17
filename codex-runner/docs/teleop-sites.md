@@ -26,6 +26,8 @@ const drive = Teleop.connect({bar, wish, onHold, onState});
   It is called on a slow or lost connection, a hidden tab, lost focus, an arm change, and when driving starts or ends.
 - `onState(state)`: `{phase, mine, seconds_left, message, robot}` after every answer.
   `phase` is connecting, closed, busy, free, raising, driving, parking or holding.
+- `bothArms: true` hides the arm switch, for a page that shows both arms and calls `drive.setArm(name)` itself. The robot still
+  moves one arm at a time and describes only that one.
 - `drive.arm`, `drive.driving()`, `drive.state`, `drive.hold(why)`, `drive.setArm(name)`.
 
 ## What the robot understands

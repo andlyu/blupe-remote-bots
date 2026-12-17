@@ -8,22 +8,40 @@
 .goalStatus.alert { color:#f2b8b5; }
 .goalButtons { display:flex; flex-wrap:wrap; gap:8px; }
 .goalTop .button { min-width:96px; }
-.field { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; align-items:center; padding:8px 0; border-top:1px solid #3c4043; }
-.field:first-child { margin-top:20px; }
-.field label { display:block; font-size:15px; font-weight:500; line-height:1.4; }
-.field small { display:block; color:var(--muted); font-size:13px; line-height:1.5; }
-.field .now { color:#f1f3f4; font-variant-numeric:tabular-nums; }
+/* One row per number: its name, then the left arm's, then the right arm's. */
+.field { display:grid; grid-template-columns:minmax(0,1fr) repeat(2,152px); gap:4px 16px; align-items:start; padding:8px 0; border-top:1px solid #3c4043; }
+.armHeads { margin-top:8px; padding-top:16px; border-top:0; }
+.armHeads h2 { margin:0 0 8px; }
+.armButtons { display:grid; gap:8px; }
+.armButtons .button { padding:0 8px; font-size:14px; }
+.fieldName { padding-top:10px; font-size:15px; font-weight:500; line-height:1.4; }
+.field small { display:block; color:var(--muted); font-size:13px; font-weight:400; line-height:1.5; font-variant-numeric:tabular-nums; }
+.field .now { margin-top:4px; color:#f1f3f4; }
+.field .now:empty,.field small:empty { display:none; }
 .stepper { display:flex; align-items:center; border:1px solid #80868b; border-radius:8px; background:#202124; }
 .stepper:focus-within { outline:3px solid #8ab4f8; outline-offset:2px; }
-.stepper input { width:64px; height:42px; padding:0; border:0; background:transparent; color:#f1f3f4; font:inherit; font-size:16px; text-align:right; font-variant-numeric:tabular-nums; }
+.stepper input { flex:1; min-width:0; width:0; height:42px; padding:0; border:0; background:transparent; color:#f1f3f4; font:inherit; font-size:16px; text-align:center; font-variant-numeric:tabular-nums; }
 .stepper input:focus { outline:none; }
-.stepper span { width:30px; padding-left:5px; color:var(--muted); font-size:14px; }
-.stepper button { width:44px; height:42px; padding:0; border:0; border-radius:7px; background:transparent; color:#f1f3f4; font:inherit; font-size:20px; cursor:pointer; }
+.stepper button { flex:none; width:44px; height:42px; padding:0; border:0; border-radius:7px; background:transparent; color:#f1f3f4; font:inherit; font-size:20px; cursor:pointer; }
 .stepper button:hover { background:#3c4043; }
-.field.wrong .stepper { border-color:#f2b8b5; }
-.fieldError { grid-column:1/-1; margin:0; color:#f2b8b5; font-size:14px; line-height:1.5; }
+.cell.wrong .stepper { border-color:#f2b8b5; }
+.fieldError { margin:4px 0 0; color:#f2b8b5; font-size:14px; line-height:1.5; }
 .fieldError:empty { display:none; }
 #controls:disabled .field,#controls:disabled .keysHint { opacity:.55; }
 #controls:disabled .stepper button { cursor:default; background:transparent; }
 .keysHint { margin:8px 0 0; color:var(--muted); font-size:13px; line-height:1.5; }
-@media(max-width:600px) { .panel { padding:16px; } .goalTop { margin-top:-16px; padding-top:16px; } .stepper input { width:56px; } .field { scroll-margin-top:140px; } .keysHint { display:none; } }
+/* Keep the cameras beside the numbers, so both are in sight while an arm moves. */
+@media(min-width:721px) {
+  .driveLayout { grid-template-columns:minmax(0,1fr) minmax(440px,480px); }
+  #cameras { position:sticky; top:20px; }
+}
+@media(min-width:721px) and (max-width:1000px) {
+  .driveLayout { grid-template-columns:minmax(0,1fr) 440px; gap:16px; }
+  .views { grid-template-columns:repeat(2,minmax(0,1fr)); max-width:none; } .views figure:first-child { order:-2; } .views figure:nth-child(3) { order:-1; grid-column:1/-1; }
+}
+@media(max-width:720px) {
+  .panel { padding:16px; } .goalTop { margin-top:-16px; padding-top:16px; } .goalTop .button { flex:1 1 auto; min-width:0; padding:0 12px; }
+  .field { grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 12px; scroll-margin-top:140px; }
+  .fieldName { grid-column:1/-1; padding-top:0; } .armHeads > span { display:none; }
+  .keysHint { display:none; }
+}

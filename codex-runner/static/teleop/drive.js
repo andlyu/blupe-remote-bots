@@ -109,8 +109,8 @@
 
   /** bar: element for the Start/Stop row. wish(): what the page wants right now, or {} for nothing.
    *  onHold(why): drop whatever is wanted; it counts again only once wish() has been empty.
-   *  onState(state): after every answer. */
-  function connect({bar, wish, onHold = () => {}, onState = () => {}}) {
+   *  onState(state): after every answer.  bothArms: the page shows both arms and picks one itself. */
+  function connect({bar, wish, onHold = () => {}, onState = () => {}, bothArms = false}) {
     let id = null, seq = 0, arm = 'left', busy = '', problem = '', paused = '', wanting = 0, newest = 0;
     let state = {phase: 'connecting', mine: false, robot: {}};
     const waiting = new Map();
@@ -133,7 +133,7 @@
       const mine = state.mine, {phase, robot = {}} = state;
       start.hidden = mine; start.disabled = Boolean(busy) || phase !== 'free';
       stop.hidden = !mine || phase === 'parking'; stop.disabled = busy === 'end';
-      arms.hidden = !driving() && phase !== 'free'; for (const [name, b] of choices) b.setAttribute('aria-pressed', String(name === arm));
+      arms.hidden = bothArms || !driving() && phase !== 'free'; for (const [name, b] of choices) b.setAttribute('aria-pressed', String(name === arm));
       const left = state.seconds_left, clock = left == null ? '' : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} left`;
       let text = problem, alert = Boolean(problem);
       if (!text && busy === 'start') text = 'Asking for the arms…';
