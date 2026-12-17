@@ -62,13 +62,14 @@ Run from this directory:
 ./run.sh --codex-login --provider codex --session-api https://yam-session-api.n5hthc3gj4cqy.us-east-1.cs.amazonlightsail.com
 ```
 
-The launcher checks the installed Codex version, installs a pinned Codex 0.154.0
+The launcher checks the installed Codex version, installs a pinned Codex 0.177.1
 under `.codex-runtime/` if needed (Node.js/npm required), and reuses your existing
 ChatGPT login. If sign-in is needed, Codex opens its browser login flow. Later
 launches can omit `--codex-login`. This does not change your global Codex install.
 
-Select **Codex subscription**; the default model is **gpt-6-astra**. This routes decisions
-decisions through local Codex and your ChatGPT subscription limits. It does not
+Select **Codex subscription**; the default model is **gpt-6.3-astra**. The playground
+uses Ultra reasoning and Fast speed by default. Extra High remains selectable.
+This routes decisions through local Codex and your ChatGPT subscription limits. It does not
 use the separately billed Responses API. No API key is requested, and there is
 no automatic API-key fallback. **Check Codex connection** checks local setup,
 sign-in and session-storage write access, then verifies a small live model request

@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/static/meeting.css?v=20261031">
   <script src="/static/stream-health.js" defer></script>
   <script src="/static/live-viewers.js" defer></script>
-  <script src="/static/model-picker.js" defer></script>
+  <script src="/static/model-picker.js?v=astra63-01a2687e" defer></script>
   <script src="/static/system-prompt.js" defer></script>
   <script src="/static/reactions.js" defer></script>
   <script src="/static/replay-email.js" defer></script>
@@ -21,7 +21,7 @@
   <script src="/static/run-data-chat.js" defer></script>
   <script src="/static/task-cloud.js" defer></script>
   <script src="/static/run-assessments.js" defer></script>
-  <script src="/static/hosted.js?v=endpoint-highlight-20261029" defer></script>
+  <script src="/static/hosted.js?v=astra63-01a2687e" defer></script>
   <script src="/static/meeting.js?v=20261031" defer></script>
   <script src="/static/replay-history.js" defer></script>
   <script src="/static/replay-progress.js" defer></script>
@@ -159,7 +159,7 @@
         <select id="provider"><option value="openai" selected>ChatGPT</option><option value="anthropic">Claude</option><option value="local_raise_lower">No AI — just wiggle arms</option><option value="astra" hidden disabled>Astra · bring your key</option><option value="custom_endpoint" hidden disabled>Custom end-point</option></select>
         <div id="modelSettings">
           <label for="model">Model</label>
-          <input id="model" value="gpt-6.2-astra" list="availableModels" maxlength="128" spellcheck="false" autocapitalize="none" aria-describedby="modelCatalogStatus">
+          <input id="model" value="gpt-6.3-astra" list="availableModels" maxlength="128" spellcheck="false" autocapitalize="none" aria-describedby="modelCatalogStatus">
           <datalist id="availableModels"></datalist>
           <button id="refreshModels" type="button">Refresh models</button>
           <p id="modelCatalogStatus" class="help" role="status">Choose Astra or GPT 6.1+, or Claude Opus 5.5+. You can enter a new model ID directly.</p>

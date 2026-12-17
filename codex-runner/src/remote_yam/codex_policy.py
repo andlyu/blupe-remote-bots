@@ -22,6 +22,7 @@ import uuid
 
 from .robocurve_policy import RoboCurveResponsesAdapter
 from .robocurve_trajectory import NAMES
+from .model_catalog import DEFAULT_ASTRA_MODEL as DEFAULT_MODEL
 
 class FirstCallProgress:
     """Allowlisted Codex JSONL summaries only; never wire reasoning or decisions.
@@ -83,9 +84,8 @@ class FirstCallProgress:
             pass  # Display failures must not alter decision validation or Stop.
 
 
-DEFAULT_MODEL = 'gpt-6.2-astra'
 MIN_VERSION = (0, 154, 0)
-PINNED_VERSION = '0.154.0'
+PINNED_VERSION = '0.177.1'
 MAX_CODEX_INPUT_CHARS = 1_048_576
 RUNTIME_ROOT = Path(__file__).resolve().parents[2] / '.codex-runtime'
 INSTALL_HELP = 'Run ./run.sh --provider codex to install the compatible local Codex runtime (Node.js/npm required).'
