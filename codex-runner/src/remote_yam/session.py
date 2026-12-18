@@ -207,6 +207,20 @@ class HttpSessionAPI:
             bearer=self._capability(session_id),
         )
 
+    def capture_pose_binding(self, session_id, episode_id, lease_id, step_id, *, timeout_s):
+        return self._request(
+            'POST', f'/v1/sessions/{parse.quote(session_id, safe="")}/pose-binding',
+            dict(episode_id=episode_id, lease_id=lease_id, step_id=step_id, for_dispatch=True),
+            bearer=self._capability(session_id), timeout_s=timeout_s,
+        )
+
+    def get_guarded_outcome(self, session_id, trajectory_id):
+        return self._request(
+            'GET', f'/v1/sessions/{parse.quote(session_id, safe="")}/trajectory-outcomes/'
+            f'{parse.quote(trajectory_id, safe="")}',
+            bearer=self._capability(session_id), timeout_s=1.0, retry=False,
+        )
+
     def open_events(self, session_id: str) -> SessionEventStream:
         factory = self._websocket_factory
         timeout_error = self._websocket_timeout_error
@@ -263,6 +277,9 @@ class HttpSessionAPI:
         trajectory_id: str,
         cadence_hz: float,
         waypoints: Sequence[Mapping[str, Any]],
+        *,
+        pose_binding_id: str | None = None,
+        timeout_s: float | None = None,
     ) -> dict[str, Any]:
         if not trajectory_id:
             raise ValueError("trajectory_id must be non-empty")
@@ -275,11 +292,19 @@ class HttpSessionAPI:
             "cadence_hz": cadence_hz,
             "waypoints": _trajectory_waypoints(waypoints, self.joint_counts),
         }
+        if pose_binding_id is not None:
+            if not isinstance(pose_binding_id, str) or len(pose_binding_id) != 32:
+                raise ValueError("Invalid authenticated pose binding ID")
+            payload["pose_binding_id"] = pose_binding_id
+        options = {"timeout_s": timeout_s} if timeout_s is not None else {}
+        if pose_binding_id is not None:
+            options["retry"] = False
         return self._request(
             "POST",
             f"/v1/sessions/{parse.quote(session_id, safe='')}/trajectories",
             payload,
             bearer=self._capability(session_id),
+            **options,
         )
 
     def stop_session(self, session_id: str, *, reason: str = "user_requested") -> dict[str, Any]:
@@ -310,7 +335,7 @@ class HttpSessionAPI:
 
     def _request(
         self, method: str, path: str, payload: Mapping[str, Any] | None = None,
-        *, bearer: str | None = None,
+        *, bearer: str | None = None, timeout_s: float | None = None, retry: bool = True,
     ) -> dict[str, Any]:
         headers = {"Accept": "application/json"}
         if bearer:
@@ -329,12 +354,12 @@ class HttpSessionAPI:
                 or (path.endswith("/actions") and bool(payload.get("idempotency_key")))
             )
         )
-        attempts = 3 if safe_retry else 1
+        attempts = 3 if safe_retry and retry else 1
         contact_id = method + " " + path
         for attempt in range(1, attempts + 1):
             failure = None
             try:
-                with request.urlopen(req, timeout=self._timeout_s) as response:
+                with request.urlopen(req, timeout=self._timeout_s if timeout_s is None else timeout_s) as response:
                     decoded = json.loads(response.read().decode("utf-8"))
             except error.HTTPError as exc:
                 if exc.code in {502, 503, 504}:

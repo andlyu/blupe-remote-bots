@@ -1247,6 +1247,51 @@ class RunnerController(HomeSceneStartup):
                 self._deadline_cancelled_session = self._session_id
             return expired
 
+    def _guarded_dream_binding(self, provider, observation, session_id, episode_id, lease_id, step_id):
+        api = self._session_api
+        if (self._robot_id != "yam-1" or observation.get("source") != "hardware"
+                or getattr(provider, "provider_name", None) not in {"dream", "dream_flash"}
+                or not callable(getattr(api, "capture_pose_binding", None))):
+            return None
+        live = api.get_session(session_id)
+        generation = live.get("guarded_generation")
+        if generation is None:
+            return None
+        if (type(generation) is not int or generation < 1 or live.get("status") != "running"
+                or live.get("robot_id") != self._robot_id or live.get("episode_id") != episode_id
+                or live.get("lease_id") != lease_id or live.get("latest_observation_step") != step_id
+                or live.get("active_trajectory") is not None):
+            raise RuntimeError("YAM-1 guarded lease is not ready for this Dream trajectory")
+        planned = getattr(provider, "planned_start_feedback", None)
+        if not isinstance(planned, Mapping):
+            raise RuntimeError("Dream did not supply the measured pose used for planning")
+
+        capture_started = time.monotonic()
+        capture = api.capture_pose_binding(session_id, episode_id, lease_id, step_id, timeout_s=1.8)
+        scope = dict(session_id=session_id, episode_id=episode_id, lease_id=lease_id,
+                     generation=generation, step_id=step_id, robot_id=self._robot_id)
+        age = capture.get("age_upper_bound_s")
+        capture_id = capture.get("capture_id")
+        if (any(capture.get(field) != value for field, value in scope.items())
+                or capture.get("status") != "captured" or capture.get("settled") is not True
+                or not isinstance(capture_id, str) or len(capture_id) != 32
+                or type(age) not in (int, float) or not 0 <= age < 2.0):
+            raise RuntimeError("YAM-1 did not return a current guarded pose for this lease")
+        for side in ("left", "right"):
+            joint_key = side + "_joints_deg"
+            gripper_key = side + "_gripper"
+            expected, measured = planned.get(joint_key), capture.get(joint_key)
+            if (not isinstance(expected, (list, tuple)) or not isinstance(measured, list)
+                    or len(expected) != 6 or len(measured) != 6
+                    or any(type(v) not in (int, float) or not math.isfinite(v) for v in (*expected, *measured))
+                    or any(abs(a - b) > .25 for a, b in zip(expected, measured))):
+                raise RuntimeError("YAM-1 joint pose changed between planning and guarded dispatch")
+            expected_grip, measured_grip = planned.get(gripper_key), capture.get(gripper_key)
+            if (any(type(v) not in (int, float) or not 0 <= v <= 1 for v in (expected_grip, measured_grip))
+                    or abs(expected_grip - measured_grip) > .02):
+                raise RuntimeError("YAM-1 gripper pose changed between planning and guarded dispatch")
+        return capture_id, generation, capture_started + 2.0
+
     def _dispatch_trajectory(
         self,
         builder: Any,
@@ -1403,6 +1448,10 @@ class RunnerController(HomeSceneStartup):
             "step_number": step_number,
             "gap_s": max(0.0, model_started - previous_completed) if previous_completed is not None else None,
         }
+        binding = self._guarded_dream_binding(provider, observation, session_id, episode_id, lease_id, first_step_id)
+        if binding is not None:
+            capture_id, generation, deadline = binding
+            state.update(pose_binding_id=capture_id, guarded_generation=generation)
         with self._lock:
             if not still_running():
                 return
@@ -1413,11 +1462,18 @@ class RunnerController(HomeSceneStartup):
                                trajectory_id=trajectory_id, cadence_hz=cadence_hz, waypoint_count=len(waypoints),
                                waypoints=waypoints)
         receipt: dict[str, Any] | None = None
-        for attempt in range(self._submit_attempts):
+        max_attempts = 1 if binding is not None else self._submit_attempts
+        for attempt in range(max_attempts):
             if not still_running():
                 return
             server_started = time.monotonic()
             try:
+                guarded_options = {}
+                if binding is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise RuntimeError("YAM-1 guarded pose expired before submission")
+                    guarded_options.update(pose_binding_id=capture_id, timeout_s=remaining)
                 receipt = self._session_api.submit_trajectory(
                     session_id,
                     episode_id,
@@ -1425,12 +1481,13 @@ class RunnerController(HomeSceneStartup):
                     trajectory_id,
                     cadence_hz,
                     waypoints,
+                    **guarded_options,
                 )
                 break
             except SessionAPIError:
                 raise  # HTTP transport already exhausted its safe retry budget.
             except Exception:
-                if attempt + 1 >= self._submit_attempts:
+                if attempt + 1 >= max_attempts:
                     raise
             finally:
                 self._note_latency(
@@ -1565,6 +1622,8 @@ class RunnerController(HomeSceneStartup):
                                        stage='gateway', code=code, status=status,
                                        reported_progress=trajectory['progress_count'],
                                        trajectory_id=trajectory['trajectory_id'])
+                if "pose_binding_id" in trajectory:
+                    raise RuntimeError(f"{code}: {message}")
                 details = payload.get("details") or {}
                 if (code in {"left_tip_outside_workspace", "right_tip_outside_workspace"}
                         and details.get("recoverable") is True):
@@ -1622,9 +1681,26 @@ class RunnerController(HomeSceneStartup):
             trajectory["state"] = "completed"
             self._last_completed_trajectory_result = deepcopy_dict(result)
             started = trajectory.get("dispatch_started_monotonic")
+            session_id, episode_id, lease_id = self._session_id, self._episode_id, self._lease_id
+        if "pose_binding_id" in trajectory:
+            outcome = self._session_api.get_guarded_outcome(session_id, trajectory["trajectory_id"])
+            hold, final = outcome.get("completion_hold"), trajectory.get("final_payload")
+            if (outcome.get("disposition") != "completed_and_held" or outcome.get("fence_state") != "open"
+                    or outcome.get("session_id") != session_id or outcome.get("episode_id") != episode_id
+                    or outcome.get("lease_id") != lease_id
+                    or outcome.get("trajectory_id") != trajectory["trajectory_id"]
+                    or outcome.get("generation") != trajectory["guarded_generation"]
+                    or not isinstance(hold, Mapping) or not isinstance(final, Mapping)
+                    or hold.get("kind") != "encoder_hold" or hold.get("step_id") != trajectory["last_step_id"] + 1
+                    or hold.get("pose_binding_id") != trajectory["pose_binding_id"]
+                    or any(field not in hold or hold[field] != final.get(field) for field in
+                           ("left_joints_deg", "right_joints_deg", "left_gripper", "right_gripper"))):
+                raise RuntimeError("YAM-1 did not confirm the final physical hold for this Dream trajectory")
         if isinstance(started, (int, float)):
             self._note_latency("trajectory_total", (time.monotonic() - started) * 1000.0)
         with self._lock:
+            if "pose_binding_id" in trajectory and (self._stop_event.is_set() or self._trajectory is not trajectory):
+                return
             final_payload = trajectory.get("final_payload")
             provider = self._provider
             self._trajectory = None

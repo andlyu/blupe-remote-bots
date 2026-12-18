@@ -604,6 +604,7 @@ class DreamAdapter:
             raise
 
     def build_trajectory(self, prompt, observation, first_step_id):
+        self.planned_start_feedback = None
         if self._cancelled():
             raise RuntimeError('Dream cancelled')
         if self._kinematics is not None:
@@ -711,6 +712,7 @@ class DreamAdapter:
                 baseline.update({side+'_gripper': measured['state.'+side+'_gripper'][0] for side in ('left','right')})
                 points = motion_limited_waypoints(nominal, baseline, self.effective_joint_step_deg, max_commands=self._max_commands,
                                                   cadence_hz=self.trajectory_cadence_hz)
+                self.planned_start_feedback = baseline
                 self._pending_commanded = {
                     key: [math.radians(value) for value in points[-1][side + '_joints_deg']]
                          + [points[-1][side + '_gripper']]
