@@ -1199,7 +1199,10 @@ class HostedRunner:
             from remote_yam.controller_executor import ControllerExecutorPolicy, DREAM_MODEL, selected_executor
             use_native_dream = (self.robot_id == 'yam-1' and self.hardware_control and not self.simulation
                                 and name == 'dream' and model in ('', DREAM_MODEL)
-                                and payload.get('executor') in (None, 'dream_one')
+                                and (payload.get('executor') in (None, 'dream_one')
+                                     or (payload.get('executor') == 'controller'
+                                         and payload.get('controller_model') == 'dream_one'))
+                                and payload.get('custom_endpoint') is None
                                 and os.environ.get('YAM1_NATIVE_DREAM') == '1')
             try:
                 if use_native_dream:

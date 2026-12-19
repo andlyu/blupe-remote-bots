@@ -30,6 +30,25 @@ class ExecutorHostedTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(visitor.controller.status()['status'], 'queued')
         self.assertFalse(self.providers)
 
+    async def test_yam1_automatic_dream_picker_uses_native_executor(self):
+        from unittest.mock import patch
+        self.app.robot_id = 'yam-1'
+        self.app.hardware_control = True
+        self.app.simulation = False
+        self.app.monitor_api.native_dream_available = lambda: True
+        self.app.extra_providers['dream'] = lambda *args: self.fail('Hosted Dream must not be constructed')
+        with patch.dict('os.environ', {'YAM1_NATIVE_DREAM': '1'}):
+            browser = await self.session()
+            code, _, _ = await self.call('/api/run', method='POST', payload=dict(
+                provider='dream', model=DREAM_MODEL, prompt='task', executor='controller',
+                controller_model='dream_one'), **browser)
+        self.assertEqual(code, 200)
+        visitor = list(self.app.visitors.values())[-1]
+        self.assertIsInstance(visitor.controller._provider, ControllerExecutorPolicy)
+        self.assertEqual(visitor.controller._provider.motion_protocol, 'native-dream-v1')
+        self.assertEqual(visitor.controller.status()['status'], 'queued')
+        self.assertFalse(self.providers)
+
     async def test_wrong_robot_and_unknown_executor_are_rejected_before_queue(self):
         for executor in ('dream_one', 'unknown', ''):
             browser = await self.session()
