@@ -51,7 +51,7 @@ class SessionEventStream(Protocol):
 class SessionAPI(Protocol):
     def get_queue_snapshot(self) -> dict[str, Any]: ...
     def get_robot_observation(self, jetson_id: str) -> dict[str, Any]: ...
-    def create_session(self, prompt: str, run_duration_s: int = 300, *, runner_name: str = "", email: str = "", model: str = "", email_run_video: bool = False, provider: str = "", cadence_hz: float = 10.0) -> dict[str, Any]: ...
+    def create_session(self, prompt: str, run_duration_s: int = 300, *, runner_name: str = "", email: str = "", model: str = "", email_run_video: bool = False, provider: str = "", cadence_hz: float = 10.0, motion_protocol: str = "") -> dict[str, Any]: ...
     def get_session(self, session_id: str) -> dict[str, Any]: ...
     def open_events(self, session_id: str) -> SessionEventStream: ...
     def submit_action(
@@ -147,7 +147,11 @@ class HttpSessionAPI:
     def get_queue_snapshot(self) -> dict[str, Any]:
         return self._request("GET", f"/v1/robots/{parse.quote(self.robot_id, safe='')}/queue")
 
-    def create_session(self, prompt: str, run_duration_s: int = 300, *, runner_name: str = "", email: str = "", model: str = "", email_run_video: bool = False, provider: str = "", cadence_hz: float = 10.0) -> dict[str, Any]:
+    def native_dream_available(self) -> bool:
+        report = self._request("GET", f"/v1/robots/{parse.quote(self.robot_id, safe='')}/preflight")
+        return (report.get('guard') or {}).get('native_dream_protocol') == 1
+
+    def create_session(self, prompt: str, run_duration_s: int = 300, *, runner_name: str = "", email: str = "", model: str = "", email_run_video: bool = False, provider: str = "", cadence_hz: float = 10.0, motion_protocol: str = "") -> dict[str, Any]:
         if self._websocket_factory is None:
             try:
                 import websocket  # noqa: F401
@@ -161,6 +165,8 @@ class HttpSessionAPI:
             payload["cadence_hz"] = cadence_hz
         if provider:
             payload["provider"] = provider
+        if motion_protocol:
+            payload["motion_protocol"] = motion_protocol
         if runner_name:
             payload["runner_name"] = runner_name
         if email:
@@ -175,6 +181,9 @@ class HttpSessionAPI:
         if not session_id or not isinstance(capability, str) or not capability:
             raise SessionAPIError("Session creation did not return a session capability")
         self._session_capabilities[session_id] = capability
+        if motion_protocol and created.get('motion_protocol') != motion_protocol:
+            self.stop_session(session_id, reason='preparation_failed')
+            raise SessionAPIError('The Session API did not grant the native Dream motion protocol')
         return created
 
     def publish_public_conversation(self, session_id, conversation):
@@ -490,7 +499,7 @@ class MockSessionAPI:
         self.trajectory_attempts: list[dict[str, Any]] = []
         self.trajectory_log: list[dict[str, Any]] = []
 
-    def create_session(self, prompt: str, run_duration_s: int = 300, *, runner_name: str = "", email: str = "", model: str = "", email_run_video: bool = False, provider: str = "", cadence_hz: float = 10.0) -> dict[str, Any]:
+    def create_session(self, prompt: str, run_duration_s: int = 300, *, runner_name: str = "", email: str = "", model: str = "", email_run_video: bool = False, provider: str = "", cadence_hz: float = 10.0, motion_protocol: str = "") -> dict[str, Any]:
         if not prompt.strip():
             raise ValueError("prompt must be non-empty")
         cadence_hz = trajectory_cadence(cadence_hz)
@@ -500,6 +509,8 @@ class MockSessionAPI:
                 payload["cadence_hz"] = cadence_hz
             if provider:
                 payload["provider"] = provider
+            if motion_protocol:
+                payload["motion_protocol"] = motion_protocol
             if runner_name:
                 payload["runner_name"] = runner_name
             if email:
@@ -538,6 +549,7 @@ class MockSessionAPI:
                 "schema_version": 1,
                 "session_id": session_id,
                 "session_capability": f"cap_{uuid.uuid4().hex}",
+                **({"motion_protocol": motion_protocol} if motion_protocol else {}),
                 "status": "queued",
                 "position": 1,
                 "episode_id": None,

@@ -147,6 +147,9 @@ class RunnerController(HomeSceneStartup):
             duration_options["cadence_hz"] = cadence_hz
         if run_duration_s != 300:
             duration_options['run_duration_s'] = run_duration_s
+        motion_protocol = getattr(provider, 'motion_protocol', '')
+        if motion_protocol:
+            duration_options.update(provider=provider.provider_name, motion_protocol=motion_protocol)
         # Extended Dream runs carry their provider through admission and the
         # native deadline validator. Shorter runs retain the existing wire shape.
         if run_duration_s > 600 and getattr(provider, 'provider_name', None) in ('dream', 'dream_flash'):

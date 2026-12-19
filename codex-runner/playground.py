@@ -1196,10 +1196,20 @@ class HostedRunner:
             if limit is not None and visitor.launches >= limit:
                 raise RequestError(429, f'This browser session reached its {limit}-run limit. Click Reset runs in the page footer to continue.')
             name, key, prompt, model = (payload.get(k, "") for k in ("provider", "api_key", "prompt", "model"))
-            from remote_yam.controller_executor import selected_executor
+            from remote_yam.controller_executor import ControllerExecutorPolicy, DREAM_MODEL, selected_executor
+            use_native_dream = (self.robot_id == 'yam-1' and self.hardware_control and not self.simulation
+                                and name == 'dream' and model in ('', DREAM_MODEL)
+                                and payload.get('executor') in (None, 'dream_one')
+                                and os.environ.get('YAM1_NATIVE_DREAM') == '1')
             try:
-                controller_provider = selected_executor(payload.get('executor'), provider=name,
-                    model=model, robot_id=self.robot_id)
+                if use_native_dream:
+                    if not self.monitor_api.native_dream_available():
+                        raise RequestError(503, 'The YAM-1 native Dream executor is unavailable')
+                    controller_provider = ControllerExecutorPolicy()
+                    controller_provider.motion_protocol = 'native-dream-v1'
+                else:
+                    controller_provider = selected_executor(payload.get('executor'), provider=name,
+                        model=model, robot_id=self.robot_id)
             except ValueError as exc:
                 raise RequestError(400, str(exc)) from None
             fast_provider = name in ('openai', 'codex', 'anthropic', 'claude')
