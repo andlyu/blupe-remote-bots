@@ -54,6 +54,8 @@ def workspace_held(row):
 
 
 class DreamControllerExecutor:
+    guarded_native_dream_protocol = 1
+
     def __init__(self, operator, *, robot_id, credentials, python, directory,
                  pool_factory=DreamWorkerPool, native_factory=NativeControllerDream,
                  model_runtime=None,
@@ -341,7 +343,10 @@ class DreamControllerExecutor:
             self.trajectory = dict(payload=deepcopy(payload), accepted=False, progress=0,
                                    result=None, observation=None, adjustment=None, error=False)
             self.owned_receipts.append(tuple(payload[k] for k in CONTEXT) + (payload['trajectory_id'],))
-        responses = self.operator.api_handle_joint_trajectory(payload)
+        dispatch = (self.operator.api_handle_native_dream_trajectory
+                    if getattr(self.operator, 'guarded_trajectories', False)
+                    else self.operator.api_handle_joint_trajectory)
+        responses = dispatch(payload)
         for response in responses or []:
             self.send(response)
         return responses
