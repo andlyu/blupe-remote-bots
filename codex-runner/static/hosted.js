@@ -2251,13 +2251,13 @@ function aspireCurrentSource(run = {}) {
 function aspirePhasePath(run = {},active = false) {
   const progress=run.task_progress || {},stage=progress.stage?.stage || '',attempts=progress.attempts || [];
   const repair=attempts.some(a=>['offline_code_repair','offline_rerun_diagnosis'].includes(a.mode) || a.policy === 'codex_local') || stage === 'offline_repair';
-  const labels=repair ? ['Run','Verify','Repair','Plan','Next'] : ['Prepare','Plan','Run','Verify','Next'];
+  const labels=repair ? ['Run','Verify','Repair','Plan','Next'] : ['Plan','Run','Verify','Next'];
   const trace=aspireAttemptTrace(attempts.at(-1) || {},run.events);
   const planning=stage === 'native_planning' || stage === 'offline_repair' && trace.at(-1)?.kind === 'tool_request' && /plan/i.test(trace.at(-1).message || '');
   let current=stage === 'execution' ? labels.indexOf('Run') : planning ? labels.indexOf('Plan') :
     stage === 'offline_repair' ? labels.indexOf('Repair') : /review|verif|parking/.test(stage) ? labels.indexOf('Verify') :
-    run.status === 'running' ? labels.indexOf('Run') : repair ? labels.indexOf('Repair') : 0;
-  if(!active) current=progress.resolution?.state === 'action_needed' || progress.outcome?.success === true ? 4 :
+    run.status === 'running' ? labels.indexOf('Run') : repair ? labels.indexOf('Repair') : -1;
+  if(!active) current=progress.resolution?.state === 'action_needed' || progress.outcome?.success === true ? labels.indexOf('Next') :
     ['PLAN_VALIDATED','RERUN_VALIDATED'].includes(attempts.at(-1)?.status) ? labels.indexOf('Plan') :
     progress.outcome ? labels.indexOf('Verify') : current;
   return labels.map((label,index)=>({label,state:index === current ? progress.resolution?.state === 'action_needed' ? 'hold' : active ? 'current' : 'stopped' : ''}));
