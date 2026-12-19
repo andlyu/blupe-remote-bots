@@ -272,10 +272,12 @@ class HostedRunner:
                         gateway_max_step_deg=gateway_step,
                         worker_pool=dream_worker_pool,
                         worker_factory=dream_worker_factory or DreamWorker,
-                        robot_id=self.robot_id)
+                        robot_id=self.robot_id,
+                        warm_before_session=self.robot_id == 'yam-1' and self.hardware_control and not self.simulation)
                 self.extra_providers[name] = factory
                 self.dream_providers[name] = {'label': label, 'model': checkpoint,
                     'default_run_duration_s': 120, 'max_run_duration_s': 1200,
+                    'pre_admission_warmup': self.robot_id == 'yam-1' and self.hardware_control and not self.simulation,
                     'motion_cap': {'default_step_deg': 20, 'gateway_step_deg': gateway_step},
                     'help': 'Dream-1 follows your instruction using the overhead and wrist cameras. Runs until the time limit or Stop.'}
         self.observation = None

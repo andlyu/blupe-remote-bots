@@ -179,7 +179,7 @@ class DreamAdapter:
 
     def __init__(self, *, provider, model, credentials, python, directory,
                  camera_source, observation_source, robot_id, worker_factory=DreamWorker,
-                 gateway_max_step_deg=None, worker_pool=None, calibration_source=None):
+                 gateway_max_step_deg=None, worker_pool=None, calibration_source=None, warm_before_session=False):
         if provider not in MODELS or model != MODELS[provider][0]:
             raise ValueError('Unknown Dream checkpoint')
         self.provider_name, self.model = provider, model
@@ -213,6 +213,9 @@ class DreamAdapter:
         self.steering = SteeringInbox(self._interaction)
         self._commanded = None
         self._pending_commanded = None
+        self._pre_admission_warming = warm_before_session
+        if warm_before_session:
+            self.prepare_before_session = self._warm_before_session
         self.last_probe = None
         self._capture_sequence = 0
         self._history_generation = 0
@@ -268,7 +271,7 @@ class DreamAdapter:
         self._kinematics = kinematic_description(binding)
 
     def public_config(self):
-        return dict(provider=self.provider_name, model=self.model, cadence_hz=self.trajectory_cadence_hz,
+        config = dict(provider=self.provider_name, model=self.model, cadence_hz=self.trajectory_cadence_hz,
                     model_action_hz=30 if self.trajectory_cadence_hz == 30 else 20,
                     native_action_hz=30, observation_fps=5, observation_window=9,
                     api_key_configured=True, sdk_background_recording=False,
@@ -280,6 +283,11 @@ class DreamAdapter:
                         'model_calibration_id':self._kinematics['binding']['model_calibration_id'],
                         'calibration_id':self._kinematics['binding']['camera_calibration_id']}
                        if self._kinematics is not None else {}))
+        if self._pre_admission_warming:
+            config['task_progress'] = {'updates': [{
+                'happened': 'Warming Dream-1',
+                'next_action': 'Join the robot queue once Dream returns an action.'}]}
+        return config
 
     def _cancelled(self):
         return self._stop.is_set() or self.cancelled()
@@ -299,6 +307,70 @@ class DreamAdapter:
             # change. Reject before prediction; never rebuild/replay a motion.
             self.configure_robot_workspace(self.robot_id)
         self._start_preparation()
+
+    def _warmup_observation(self):
+        raw = self.observation_source()
+        if not isinstance(raw, dict):
+            return raw
+        observation = raw.get('observation') or raw.get('payload') or raw
+        if not isinstance(observation, dict) or observation.get('mode') != 'DISABLED':
+            return raw
+        # A torque-off parked station has no live gripper readings. The
+        # readiness probe never dispatches, so its gripper inputs can be neutral.
+        return {**observation, **{f'{side}_gripper': .5 for side in ('left', 'right')
+                                  if observation.get(f'{side}_gripper') is None}}
+
+    def _warm_before_session(self, _prompt):
+        """Check upstream inference without a robot lease or a reusable action."""
+        try:
+            deadline = time.monotonic() + 600
+            self._interaction('model_progress', 'Warming Dream-1 before joining the robot queue',
+                              progress_type='status')
+            while not self._cancelled() and time.monotonic() < deadline:
+                probe = DreamAdapter(
+                    provider=self.provider_name, model=self.model, credentials=self.credentials,
+                    python=self.python, directory=Path(self.directory) / 'warmup',
+                    camera_source=self.camera_source, observation_source=self._warmup_observation,
+                    robot_id=self.robot_id, worker_factory=self.worker_factory, worker_pool=self.worker_pool,
+                    calibration_source=self.calibration_source,
+                )
+                probe.cancelled = lambda: self._cancelled() or time.monotonic() >= deadline
+                probe.interaction_sink = self.interaction_sink
+                # A neutral task exercises the selected checkpoint. No result or
+                # observation from this probe enters the later policy session.
+                probe._prompt = 'Hold the current pose.'
+                try:
+                    probe.wait_ready(probe._cancelled)
+                    tick = probe._capture_tick()
+                    if probe._cancelled():
+                        raise RuntimeError('Dream warm-up cancelled or timed out')
+                    with journal_span(self.interaction_sink, 'pre_admission_predict'):
+                        reply = probe._worker.call('predict', ticks=[tick], commanded=None,
+                                                   first_step_id=0, cancelled=probe._cancelled)
+                    probe._worker_timings(reply)
+                    if probe._cancelled():
+                        raise RuntimeError('Dream warm-up cancelled or timed out')
+                    if reply.get('ok') is True:
+                        action_waypoints((reply.get('result') or {}).get('action'), 0)
+                        self._interaction('model_progress', 'Dream-1 ready; joining the robot queue',
+                                          progress_type='status')
+                        return
+                    if reply.get('reason') != 'pool_warming':
+                        raise RuntimeError('Dream warm-up failed (' + str(reply.get('reason') or
+                                             reply.get('error_type') or 'no action returned') + ')')
+                finally:
+                    # A warm-up backoff must not hold the SDK worker for another run.
+                    probe.close_transport()
+                delay = reply.get('retry_after_s')
+                delay = max(1., float(delay)) if type(delay) in (int, float) and math.isfinite(delay) else 5.
+                until = min(deadline, time.monotonic() + delay)
+                while not self._cancelled() and time.monotonic() < until:
+                    self._stop.wait(min(.1, max(0., until - time.monotonic())))
+            if self._cancelled():
+                raise RuntimeError('Dream warm-up cancelled')
+            raise RuntimeError('Dream-1 did not warm up before joining the robot queue')
+        finally:
+            self._pre_admission_warming = False
 
     def _worker_timings(self, reply):
         allowed = {'sdk_import', 'sdk_client_init', 'sdk_configure', 'sdk_kinematics_install',
