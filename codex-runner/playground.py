@@ -245,6 +245,7 @@ class HostedRunner:
         self.visitors: dict[str, Visitor] = {}
         self.monitor_api = self.api_factory()
         self.dream_providers = {}
+        self.dream_pre_admission_warmup = self.robot_id == 'yam-1' and self.hardware_control and not self.simulation
         self.dream_worker_ready = dream_worker_ready or (lambda: True)
         if dream_credentials_file and dream_python and self.hardware == 'yam' and self.joint_counts == (6, 6):
             from remote_yam.dream_policy import DreamAdapter, DreamWorker, MODELS
@@ -261,7 +262,7 @@ class HostedRunner:
                 raise ValueError('Dream requires all three YAM camera roles')
             for name, (checkpoint, label) in MODELS.items():
                 def factory(model, directory, name=name, checkpoint=checkpoint):
-                    if not self.dream_worker_ready():
+                    if not self.dream_pre_admission_warmup and not self.dream_worker_ready():
                         raise RequestError(503, 'Dream is preparing; please retry shortly')
                     if model not in ('', checkpoint):
                         raise RequestError(400, 'Unknown Dream checkpoint')
@@ -273,11 +274,12 @@ class HostedRunner:
                         worker_pool=dream_worker_pool,
                         worker_factory=dream_worker_factory or DreamWorker,
                         robot_id=self.robot_id,
-                        warm_before_session=self.robot_id == 'yam-1' and self.hardware_control and not self.simulation)
+                        warm_before_session=self.dream_pre_admission_warmup,
+                        admission_worker_ready=self.dream_worker_ready)
                 self.extra_providers[name] = factory
                 self.dream_providers[name] = {'label': label, 'model': checkpoint,
                     'default_run_duration_s': 120, 'max_run_duration_s': 1200,
-                    'pre_admission_warmup': self.robot_id == 'yam-1' and self.hardware_control and not self.simulation,
+                    'pre_admission_warmup': self.dream_pre_admission_warmup,
                     'motion_cap': {'default_step_deg': 20, 'gateway_step_deg': gateway_step},
                     'help': 'Dream-1 follows your instruction using the overhead and wrist cameras. Runs until the time limit or Stop.'}
         self.observation = None
@@ -803,12 +805,15 @@ class HostedRunner:
                 local_setup = {**local_setup, 'local_runner': True, 'default_provider': self.default_provider,
                                'claude': await asyncio.to_thread(subscription_status, 'claude'), 'claude_model': CLAUDE_MODEL}
             from remote_yam.system_prompts import catalog as system_prompt_catalog
+            dream_worker_ready = self.dream_worker_ready()
+            dream_providers = {name: {**entry, 'worker_ready': dream_worker_ready}
+                               for name, entry in self.dream_providers.items()}
             await self.json(send, 200, {**local_setup, **application_setup,
                                       "data_chat": {"available": self.data_chat is not None, "model": self.data_chat.model if self.data_chat else None},
                                       "system_prompts": system_prompt_catalog(self.joint_counts == (6,6)), "robot_id": self.robot_id, "video_stream": self.video_stream, "cameras": list(self.camera_names), "model_cameras": list(self.model_camera_names()), "joint_policy": self.joint_counts != (6,6), "claude_supported": self.hardware == "makerarm" or self.joint_counts in {(6,6), (5,5), (5,0)}, "csrf": visitor.csrf, "astra_enabled": bool(self.astra_endpoint), "groot_enabled": bool(self.groot_key_file), "groot_model": self.groot_model, "groot_label": self.groot_label, "runpod_providers": self.runpod_providers, "custom_endpoint_enabled": True,
                                       "custom_endpoint_profile": dict(robot_id=self.robot_id, joint_counts=list(self.joint_counts), cameras=list(self.model_camera_names()), action_dim=sum(count + 1 for count in self.joint_counts if count)),
                                       "simulation": self.simulation, "share_conversation": self.share_conversation,
-                                      "dream_providers": self.dream_providers if self.dream_worker_ready() else {},
+                                      "dream_providers": dream_providers if dream_worker_ready or self.dream_pre_admission_warmup else {},
                                       **await self.chat_setup(visitor),
                                       "api_depth": {"available": bool(self.api_depth_provider_factory and self.local_codex),
                                                     "enabled": self.use_api_depth},

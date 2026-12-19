@@ -179,7 +179,7 @@ class DreamAdapter:
 
     def __init__(self, *, provider, model, credentials, python, directory,
                  camera_source, observation_source, robot_id, worker_factory=DreamWorker,
-                 gateway_max_step_deg=None, worker_pool=None, calibration_source=None, warm_before_session=False):
+                 gateway_max_step_deg=None, worker_pool=None, calibration_source=None, warm_before_session=False, admission_worker_ready=None):
         if provider not in MODELS or model != MODELS[provider][0]:
             raise ValueError('Unknown Dream checkpoint')
         self.provider_name, self.model = provider, model
@@ -214,6 +214,7 @@ class DreamAdapter:
         self._commanded = None
         self._pending_commanded = None
         self._pre_admission_warming = warm_before_session
+        self._admission_worker_ready = admission_worker_ready or (lambda: True)
         if warm_before_session:
             self.prepare_before_session = self._warm_before_session
         self.last_probe = None
@@ -324,6 +325,12 @@ class DreamAdapter:
         """Check upstream inference without a robot lease or a reusable action."""
         try:
             deadline = time.monotonic() + 600
+            while not self._admission_worker_ready():
+                if self._cancelled():
+                    raise RuntimeError('Dream warm-up cancelled')
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('Local Dream worker did not start before the warm-up deadline')
+                self._stop.wait(.2)
             self._interaction('model_progress', 'Warming Dream-1 before joining the robot queue',
                               progress_type='status')
             while not self._cancelled() and time.monotonic() < deadline:

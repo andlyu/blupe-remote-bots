@@ -130,3 +130,33 @@ def test_parked_probe_supplies_neutral_grippers_without_mutating_station_feedbac
     assert observation['left_gripper'] is None
     observation['mode'] = 'API_ACTIVE'
     assert primary._warmup_observation() == {'observation': observation}
+
+
+def test_local_worker_startup_is_cancellable_without_opening_a_probe(monkeypatch):
+    primary = adapter()
+    primary._admission_worker_ready = lambda: False
+    monkeypatch.setattr(primary._stop, 'wait', lambda delay: primary._stop.set())
+    ready = Mock()
+    monkeypatch.setattr(DreamAdapter, 'wait_ready', ready)
+    with pytest.raises(RuntimeError, match='cancelled'):
+        primary.prepare_before_session('Stack blocks')
+    ready.assert_not_called()
+    assert 'task_progress' not in primary.public_config()
+
+
+def test_hardware_yam1_accepts_run_preparation_while_local_worker_starts(tmp_path):
+    import sys
+    from playground import HostedRunner
+    from remote_yam.session import MockSessionAPI
+
+    credentials = tmp_path / 'credentials'
+    credentials.write_text('DREAM_API_KEY=fixture\n')
+    app = HostedRunner(public_origin='http://127.0.0.1:8799', development=True,
+        session_api='http://127.0.0.1:8090', hardware_control=True, robot_id='yam-1',
+        camera_origin='http://127.0.0.1:8089', api_factory=lambda: MockSessionAPI(auto_activate=False),
+        dream_credentials_file=str(credentials), dream_python=sys.executable,
+        dream_worker_ready=lambda: False)
+    provider = app.extra_providers['dream'](MODEL, tmp_path / 'run')
+    assert app.dream_providers['dream']['pre_admission_warmup'] is True
+    assert callable(provider.prepare_before_session)
+    assert provider._admission_worker_ready() is False
