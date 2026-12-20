@@ -2317,8 +2317,7 @@ function createRunLaunchGuard() {
     let callback, lastMediaTime = -1, lastPaint = -Infinity, stopped = false, frame = 0;
     const stopSnapshots = [], startupStarted = performance.now();
     const latency = document.querySelector?.('#streamLatency'), latencySamples = [];
-    function measureLatency(hd) {
-      if (!latency || !hd || typeof context.getImageData !== 'function') return;
+    function observerCaptureTime() {
       try {
         const pixels = context.getImageData(0, 6, 512, 1).data, bytes = new Uint8Array(8);
         for (let bit = 0; bit < 64; bit++) {
@@ -2330,17 +2329,21 @@ function createRunLaunchGuard() {
           crc ^= byte;
           for (let bit = 0; bit < 8; bit++) crc = crc & 128 ? ((crc << 1)^7)&255 : (crc << 1)&255;
         }
-        if (bytes[0] !== 0xD5 || crc !== bytes[7]) return;
-        const captured = bytes.slice(1,7).reduce((stamp,byte) => stamp*256+byte,0);
-        if (latencySamples[latencySamples.length-1]?.captured === captured) return;
-        const rendered = Date.now(), age = rendered-captured;
-        if (age < -1000 || age > 60000) return;
-        latencySamples.push({captured,rendered,age});
-        if (latencySamples.length > 300) latencySamples.shift();
-        latency.dataset.samples = JSON.stringify(latencySamples);
-        latency.textContent = ' · ~' + Math.round(Math.max(0,age)) + ' ms video delay';
-        latency.hidden = false;
+        if (bytes[0] === 0xD5 && crc === bytes[7]) {
+          return bytes.slice(1,7).reduce((stamp,byte) => stamp*256+byte,0);
+        }
       } catch { /* Cross-origin or invalid diagnostics do not interrupt video. */ }
+      return null;
+    }
+    function measureLatency(captured) {
+      if (!latency || captured === null || latencySamples[latencySamples.length-1]?.captured === captured) return;
+      const rendered = Date.now(), age = rendered-captured;
+      if (age < -1000 || age > 60000) return;
+      latencySamples.push({captured,rendered,age});
+      if (latencySamples.length > 300) latencySamples.shift();
+      latency.dataset.samples = JSON.stringify(latencySamples);
+      latency.textContent = ' · ~' + Math.round(Math.max(0,age)) + ' ms video delay';
+      latency.hidden = false;
     }
 
     // A bounded still-image request gives each panel a real picture while the
@@ -2394,7 +2397,10 @@ function createRunLaunchGuard() {
         if (atlas.width !== width) atlas.width = width;
         if (atlas.height !== height) atlas.height = height;
         context.drawImage(video, 0, 0, width, height);
-        measureLatency(hd);
+        // YAM-1's HD compositor only marks an Observer tile containing a camera frame.
+        const markedObserver = hd && snapshotRobot === 'yam-1';
+        const captured = hd && (latency || markedObserver) ? observerCaptureTime() : null;
+        measureLatency(captured);
         frame++;
         if (frame === 1) stopSnapshots.forEach(stop => stop());
         tiles.forEach((tile, i) => {
@@ -2406,6 +2412,8 @@ function createRunLaunchGuard() {
           contexts[i].drawImage(atlas, ...rect, 0, 0, rect[2], rect[3]);
           tile.dataset.presentedFrame = String(frame);
           tile.dataset.frameSource = 'video';
+          if (markedObserver && role === 'observer') tile.dataset.cameraAvailable = String(captured !== null);
+          else delete tile.dataset.cameraAvailable;
           if (frame === 1) tile.dataset.firstVideoFrameMs = String(Math.round(performance.now() - startupStarted));
         });
         lastMediaTime = video.currentTime;

@@ -285,6 +285,7 @@
     const source = figure.querySelector('canvas[data-sync-tile], img[data-camera]');
     if (!source || figure.dataset.cameraOffline) return false;
     const canvas = source.tagName === 'CANVAS';
+    if (canvas && source.dataset.cameraAvailable !== undefined) return source.dataset.cameraAvailable === 'true';
     if (canvas ? !source.dataset.frameSource : !source.complete) return false;
     const width = canvas ? source.width : source.naturalWidth;
     const height = canvas ? source.height : source.naturalHeight;

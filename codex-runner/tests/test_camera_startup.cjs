@@ -6,7 +6,7 @@ const path = require('node:path');
 const source = fs.readFileSync(process.env.YAM_TEST_HOSTED_JS || path.join(__dirname, '../static/hosted.js'), 'utf8');
 const panels = source.slice(source.indexOf('  function synchronizedPanels('), source.indexOf('  function camera(image)'));
 
-function harness({ready = false, hd = false, marker = null, roles = ['top','observer','left','right'], snapshots = roles} = {}) {
+function harness({ready = false, hd = false, marker = null, roles = ['top','observer','left','right'], snapshots = roles, latencyBadge = true} = {}) {
   const draws = [], images = [], timers = new Map(), labels = [];
   let callback, id = 0, now = 0;
   const tiles = roles.map(role => ({
@@ -42,7 +42,7 @@ function harness({ready = false, hd = false, marker = null, roles = ['top','obse
     window: {addEventListener() {}, removeEventListener() {}},
     document: {
       hidden: false, createElement: () => atlas,
-      querySelector: selector => selector === '#streamLatency' ? latency : null,
+      querySelector: selector => selector === '#streamLatency' && latencyBadge ? latency : null,
       querySelectorAll: selector => selector === 'canvas[data-sync-tile]' ? tiles
         : selector === '[data-sync-status]' ? labels : [],
     },
@@ -109,6 +109,17 @@ test('corrupt HD diagnostics never produce a delay estimate or block camera rend
   assert.equal(h.latency.hidden,true);
   assert.equal(h.latency.dataset.samples,undefined);
   assert(h.tiles.every(tile=>tile.dataset.presentedFrame==='1'));
+});
+
+test('YAM HD marks Observer unavailable until a valid camera marker is painted', () => {
+  const unmarked = harness({ready:true, hd:true, latencyBadge:false});
+  const marked = harness({ready:true, hd:true, marker:[213,1,161,36,134,41,222,233], latencyBadge:false});
+  for (const [view, availability] of [[unmarked, 'false'], [marked, 'true']]) {
+    assert.equal(view.tiles.find(tile => tile.dataset.cameraRole === 'observer').dataset.cameraAvailable, availability);
+    assert.equal(view.tiles.find(tile => tile.dataset.cameraRole === 'top').dataset.cameraAvailable, undefined);
+  }
+  const legacy = harness({ready:true});
+  assert.equal(legacy.tiles.find(tile => tile.dataset.cameraRole === 'observer').dataset.cameraAvailable, undefined);
 });
 
 test('a late snapshot cannot overwrite synchronized video', async () => {

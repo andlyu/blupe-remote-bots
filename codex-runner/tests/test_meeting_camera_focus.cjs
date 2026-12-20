@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(__dirname + '/../static/meeting.js', 'utf8');
+const source = fs.readFileSync(process.env.YAM_TEST_MEETING_JS || __dirname + '/../static/meeting.js', 'utf8');
 const cameras = source.slice(source.indexOf('  let observerFigure,'), source.indexOf('  function viewport()'));
 
 function camera(role, {source = 'video', light = 0, image = false} = {}) {
@@ -70,6 +70,19 @@ test('a short blackout leaves Observer in place and a sustained blackout falls b
   h.poll(); h.poll(); h.poll();
   assert.equal(h.main(), 'top');
   observer.surface.light = 30;
+  h.poll(); h.poll(); h.poll();
+  assert.equal(h.main(), 'observer');
+});
+
+test('a bright synchronized placeholder uses Top and a marked dark frame restores Observer', () => {
+  const observer = camera('observer', {light:180});
+  observer.surface.dataset.cameraAvailable = 'false';
+  const top = camera('top');
+  const h = harness([observer, top]);
+  assert.equal(h.main(), 'top');
+  assert.equal(h.stop.parentElement, top);
+  observer.surface.light = 2;
+  observer.surface.dataset.cameraAvailable = 'true';
   h.poll(); h.poll(); h.poll();
   assert.equal(h.main(), 'observer');
 });
