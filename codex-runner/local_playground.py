@@ -18,8 +18,12 @@ from remote_yam.policy_defaults import default_run_duration
 class LocalPlayground(HostedRunner):
     """Bridge the public viewer routes normally supplied by remote Caddy."""
 
-    def __init__(self, *, visitor_chat_origin=None, **kwargs):
+    def __init__(self, *, visitor_chat_origin=None, station_camera_aliases=None, **kwargs):
         super().__init__(**kwargs)
+        if station_camera_aliases is not None:
+            from remote_yam.cameras import StationCameraFrameSource
+            self.camera_source = StationCameraFrameSource(
+                kwargs['camera_origin'], station_camera_aliases, camera_names=self.camera_names)
         from remote_yam.managed_command_policy import load_policies, ManagedCommandPolicy
         self.managed_policies = load_policies(os.environ.get('YAM_LOCAL_POLICY_CONFIG'), self.robot_id)
         self._managed_owner = None
@@ -230,6 +234,8 @@ def serve(args):
         dream_credentials = str(saved_dream) if saved_dream.is_file() else ''
     app = fleet(LocalPlayground, dict(public_origin=origin, session_api=args.session_api,
         camera_origin=args.camera_origin or args.session_api or 'http://127.0.0.1:8089',
+        station_camera_aliases=getattr(args, 'station_camera_aliases', None),
+        recording_root=getattr(args, 'recording_root', None),
         astra_endpoint=os.environ.get('ASTRA_ENDPOINT', ''),
         groot_key_file=groot_key_file,
         groot_config=json.loads(os.environ.get('YAM_GROOT_CONFIG', '{}')),

@@ -215,3 +215,25 @@ class CameraFrameSource:
         if not line or len(line) > MAX_HEADER_BYTES or not line.endswith(b"\n"):
             raise ValueError("Camera header is missing or too large")
         return line
+
+
+class StationCameraFrameSource(CameraFrameSource):
+    """Use the installed station's fixed loopback camera aliases with a public lease."""
+
+    def __init__(self, camera_origin, aliases, **kwargs):
+        super().__init__(camera_origin, **kwargs)
+        if self.allowed_origin[:2] != ('http', '127.0.0.1'):
+            raise ValueError('Station cameras require a loopback HTTP relay')
+        if set(aliases) != set(self.camera_names) or any(
+                type(device) is not int or device < 0 for device in aliases.values()):
+            raise ValueError('Station camera aliases must cover the configured camera roles')
+        self.urls = {role: f"{camera_origin.rstrip('/')}/{device}/snapshot.jpg"
+                     for role, device in aliases.items()}
+
+    def fetch(self, name, url):
+        return super().fetch(name, self.urls[name])
+
+    def capture(self, observation):
+        local = {**observation, 'images': {role: {'url': url}
+                                          for role, url in self.urls.items()}}
+        return super().capture(local)

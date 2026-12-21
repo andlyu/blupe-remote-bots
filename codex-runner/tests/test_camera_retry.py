@@ -133,3 +133,19 @@ class CameraRetryTests(unittest.TestCase):
         with patch.object(self.source, 'capture', side_effect=capture):
             with self.assertRaisesRegex(RuntimeError, 'cancelled'):
                 self.source.capture_for_policy(self.observation, cancelled=stopped.is_set)
+
+
+def test_station_camera_aliases_use_only_the_configured_loopback_urls():
+    from remote_yam.cameras import StationCameraFrameSource
+    from unittest.mock import patch
+    source = StationCameraFrameSource('http://127.0.0.1:8089',
+                                      {'left': 10, 'top': 16, 'right': 4})
+    observation = {'images': {role: {'url': 'https://public.example/frame'}
+                               for role in ('left', 'top', 'right')}}
+    with patch.object(source, '_capture_one', side_effect=lambda role, url: (role, url)):
+        assert dict(source.capture(observation)) == {
+            'left': 'http://127.0.0.1:8089/10/snapshot.jpg',
+            'top': 'http://127.0.0.1:8089/16/snapshot.jpg',
+            'right': 'http://127.0.0.1:8089/4/snapshot.jpg'}
+        assert source.fetch('top', 'https://public.example/frame')[1] == source.urls['top']
+    assert observation['images']['top']['url'] == 'https://public.example/frame'
