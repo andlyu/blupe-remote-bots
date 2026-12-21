@@ -189,6 +189,10 @@ class PolicyTests(unittest.TestCase):
         last = response('done', {'summary': 'Finished.', 'hindsight': 'none'}, 'call_2')
         with patch.object(provider, '_post_json', side_effect=[first, last]) as post:
             points = provider.build_trajectory('place green block on plate', obs, 0)
+            expected_baseline = {field: obs[field] for field in (
+                'left_joints_deg', 'right_joints_deg', 'left_gripper', 'right_gripper')}
+            self.assertEqual(provider.planned_start_feedback, expected_baseline)
+            self.assertIsNot(provider.planned_start_feedback['left_joints_deg'], obs['left_joints_deg'])
             initial = copy.deepcopy(post.call_args.args[0])
             self.assertEqual(initial['input'][:2], [
                 {'role':'system', 'content':SYSTEM_PROMPT},

@@ -1247,10 +1247,10 @@ class RunnerController(HomeSceneStartup):
                 self._deadline_cancelled_session = self._session_id
             return expired
 
-    def _guarded_dream_binding(self, provider, observation, session_id, episode_id, lease_id, step_id):
+    def _guarded_trajectory_binding(self, provider, observation, session_id, episode_id, lease_id, step_id):
         api = self._session_api
         if (self._robot_id != "yam-1" or observation.get("source") != "hardware"
-                or getattr(provider, "provider_name", None) not in {"dream", "dream_flash"}
+                or getattr(provider, "provider_name", None) not in {"dream", "dream_flash", "openai", "codex", "astra"}
                 or not callable(getattr(api, "capture_pose_binding", None))):
             return None
         live = api.get_session(session_id)
@@ -1261,10 +1261,10 @@ class RunnerController(HomeSceneStartup):
                 or live.get("robot_id") != self._robot_id or live.get("episode_id") != episode_id
                 or live.get("lease_id") != lease_id or live.get("latest_observation_step") != step_id
                 or live.get("active_trajectory") is not None):
-            raise RuntimeError("YAM-1 guarded lease is not ready for this Dream trajectory")
+            raise RuntimeError("YAM-1 guarded lease is not ready for this trajectory")
         planned = getattr(provider, "planned_start_feedback", None)
         if not isinstance(planned, Mapping):
-            raise RuntimeError("Dream did not supply the measured pose used for planning")
+            raise RuntimeError("Policy did not supply the measured pose used for planning")
 
         capture_started = time.monotonic()
         capture = api.capture_pose_binding(session_id, episode_id, lease_id, step_id, timeout_s=1.8)
@@ -1448,7 +1448,7 @@ class RunnerController(HomeSceneStartup):
             "step_number": step_number,
             "gap_s": max(0.0, model_started - previous_completed) if previous_completed is not None else None,
         }
-        binding = self._guarded_dream_binding(provider, observation, session_id, episode_id, lease_id, first_step_id)
+        binding = self._guarded_trajectory_binding(provider, observation, session_id, episode_id, lease_id, first_step_id)
         if binding is not None:
             capture_id, generation, deadline = binding
             state.update(pose_binding_id=capture_id, guarded_generation=generation)

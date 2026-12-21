@@ -23,12 +23,14 @@ def dream_motion():
 
 
 def bind(runner, provider):
-    return RunnerController._guarded_dream_binding(runner, provider, {'source': 'hardware'},
+    return RunnerController._guarded_trajectory_binding(runner, provider, {'source': 'hardware'},
                                                     'session', 'episode', 'lease', 0)
 
 
-def test_dream_binds_the_current_guarded_lease(dream_motion):
+@pytest.mark.parametrize("provider_name", ["dream", "dream_flash", "openai", "codex", "astra"])
+def test_policy_binds_the_current_guarded_lease(dream_motion, provider_name):
     runner, provider, api = dream_motion
+    provider.provider_name = provider_name
     assert bind(runner, provider)[:2] == ('a' * 32, 4)
     api.capture_pose_binding.assert_called_once_with('session', 'episode', 'lease', 0, timeout_s=1.8)
 
@@ -42,6 +44,15 @@ def test_unrelated_or_changed_pose_cannot_bind(dream_motion, change, error):
     api.capture_pose_binding.return_value.update(change)
     with pytest.raises(RuntimeError, match=error):
         bind(runner, provider)
+
+
+def test_astra_without_planning_pose_cannot_dispatch(dream_motion):
+    runner, provider, api = dream_motion
+    provider.provider_name = 'openai'
+    provider.planned_start_feedback = None
+    with pytest.raises(RuntimeError, match='measured pose used for planning'):
+        bind(runner, provider)
+    api.capture_pose_binding.assert_not_called()
 
 
 def test_unguarded_station_uses_the_existing_client_path(dream_motion):

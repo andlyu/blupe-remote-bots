@@ -75,6 +75,7 @@ class RoboCurveResponsesAdapter(ResponsesAdapter):
         self._prompt = None
         self._episode = None
         self._pending = None
+        self.planned_start_feedback = None
         self._calls = 0
         self._failures = 0
         self._note = None
@@ -318,6 +319,7 @@ class RoboCurveResponsesAdapter(ResponsesAdapter):
         raise RuntimeError('RoboCurve policy requires the joint-waypoint packet transport')
 
     def build_trajectory(self, prompt, observation, first_step_id):
+        self.planned_start_feedback = None
         self.last_step_model_s = 0.0
         if self._pending is not None:
             raise RuntimeError('Cannot ask the model again before its motion completes')
@@ -426,6 +428,9 @@ class RoboCurveResponsesAdapter(ResponsesAdapter):
                     raise InvalidMove('move_to requires targets and a nonempty note')
                 self._note = args['note']
                 points = self._geometry.build(args['targets'], observation, first_step_id)
+                self.planned_start_feedback = copy.deepcopy({
+                    field: observation[field] for field in (
+                        'left_joints_deg', 'right_joints_deg', 'left_gripper', 'right_gripper')})
                 self._pending = {'call_id': call['call_id'], 'waypoint_count': len(points),
                                  'last_step_id': points[-1]['step_id'],
                                  'first_step_id':first_step_id, 'targets':copy.deepcopy(args['targets'])}
