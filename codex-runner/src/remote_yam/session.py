@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import json
 import math
+import os
 import queue
 import ssl
 import http.client
@@ -143,6 +145,8 @@ class HttpSessionAPI:
         self._contact_lock = threading.Lock()
         self._contact_issues: dict[str, dict[str, Any]] = {}
         self._contact_listener = None
+        self._guarded_keepalive = os.environ.get("YAM_GUARDED_HTTP_KEEPALIVE") == "1"
+        self._guarded_http = threading.local()
 
     def get_queue_snapshot(self) -> dict[str, Any]:
         return self._request("GET", f"/v1/robots/{parse.quote(self.robot_id, safe='')}/queue")
@@ -207,11 +211,18 @@ class HttpSessionAPI:
             bearer=self._capability(session_id),
         )
 
+    def get_guarded_session(self, session_id):
+        if not self._guarded_keepalive:
+            return self.get_session(session_id)
+        return self._request("GET", f"/v1/sessions/{parse.quote(session_id, safe='')}",
+                             bearer=self._capability(session_id), reuse_connection=True)
+
     def capture_pose_binding(self, session_id, episode_id, lease_id, step_id, *, timeout_s):
+        options = {"reuse_connection": True} if self._guarded_keepalive else {}
         return self._request(
             'POST', f'/v1/sessions/{parse.quote(session_id, safe="")}/pose-binding',
             dict(episode_id=episode_id, lease_id=lease_id, step_id=step_id, for_dispatch=True),
-            bearer=self._capability(session_id), timeout_s=timeout_s,
+            bearer=self._capability(session_id), timeout_s=timeout_s, **options,
         )
 
     def get_guarded_outcome(self, session_id, trajectory_id):
@@ -299,6 +310,8 @@ class HttpSessionAPI:
         options = {"timeout_s": timeout_s} if timeout_s is not None else {}
         if pose_binding_id is not None:
             options["retry"] = False
+            if self._guarded_keepalive:
+                options["reuse_connection"] = True
         return self._request(
             "POST",
             f"/v1/sessions/{parse.quote(session_id, safe='')}/trajectories",
@@ -333,9 +346,46 @@ class HttpSessionAPI:
             bearer=self._capability(session_id),
         )
 
+    def _reused_json(self, method, path, body, headers, timeout):
+        """Keep the TLS connection on the guarded dispatch thread only.
+
+        Reads and guarded writes retain the existing retry and absolute
+        pose-binding deadlines in their callers. An ambiguous write is never
+        replayed here. The standard HTTPS context verifies the peer.
+        """
+        url = self._url(path)
+        parsed = parse.urlsplit(url)
+        if parsed.scheme != "https" or (request.getproxies().get("https") and not request.proxy_bypass(parsed.hostname)):
+            req = request.Request(url, data=body, headers=headers, method=method)
+            with request.urlopen(req, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        connection = getattr(self._guarded_http, "connection", None)
+        if connection is None:
+            connection = http.client.HTTPSConnection(parsed.hostname, parsed.port, timeout=timeout)
+            self._guarded_http.connection = connection
+        connection.timeout = timeout
+        if connection.sock is not None:
+            connection.sock.settimeout(timeout)
+        target = parse.urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
+        try:
+            connection.request(method, target, body=body, headers=headers)
+            response = connection.getresponse()
+            content = response.read()
+            if response.will_close:
+                connection.close()
+                self._guarded_http.connection = None
+        except (OSError, http.client.HTTPException) as exc:
+            connection.close()
+            self._guarded_http.connection = None
+            raise error.URLError(exc) from exc
+        if not 200 <= response.status < 300:
+            raise error.HTTPError(url, response.status, response.reason, response.headers, io.BytesIO(content))
+        return json.loads(content.decode("utf-8"))
+
     def _request(
         self, method: str, path: str, payload: Mapping[str, Any] | None = None,
         *, bearer: str | None = None, timeout_s: float | None = None, retry: bool = True,
+        reuse_connection: bool = False,
     ) -> dict[str, Any]:
         headers = {"Accept": "application/json"}
         if bearer:
@@ -359,8 +409,12 @@ class HttpSessionAPI:
         for attempt in range(1, attempts + 1):
             failure = None
             try:
-                with request.urlopen(req, timeout=self._timeout_s if timeout_s is None else timeout_s) as response:
-                    decoded = json.loads(response.read().decode("utf-8"))
+                timeout = self._timeout_s if timeout_s is None else timeout_s
+                if reuse_connection:
+                    decoded = self._reused_json(method, path, body, headers, timeout)
+                else:
+                    with request.urlopen(req, timeout=timeout) as response:
+                        decoded = json.loads(response.read().decode("utf-8"))
             except error.HTTPError as exc:
                 if exc.code in {502, 503, 504}:
                     failure = exc

@@ -1253,7 +1253,8 @@ class RunnerController(HomeSceneStartup):
                 or getattr(provider, "provider_name", None) not in {"dream", "dream_flash", "openai", "codex", "astra"}
                 or not callable(getattr(api, "capture_pose_binding", None))):
             return None
-        live = api.get_session(session_id)
+        get_live = getattr(type(api), "get_guarded_session", None)
+        live = get_live(api, session_id) if callable(get_live) else api.get_session(session_id)
         generation = live.get("guarded_generation")
         if generation is None:
             return None
