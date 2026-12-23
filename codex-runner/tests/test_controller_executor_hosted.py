@@ -19,19 +19,21 @@ class ExecutorHostedTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.providers), 2)
 
     async def test_direct_route_queues_normally_without_hosted_dream_factory_or_key(self):
-        self.app.robot_id = ROBOHOUSE
-        self.app.extra_providers['dream'] = lambda *args: self.fail('Hosted Dream must not be constructed')
-        browser = await self.session()
-        code, _, _ = await self.call('/api/run', method='POST', payload=dict(
-            provider='dream', model=DREAM_MODEL, prompt='task', executor='dream_one'), **browser)
-        self.assertEqual(code, 200)
-        visitor = list(self.app.visitors.values())[-1]
-        self.assertIsInstance(visitor.controller._provider, ControllerExecutorPolicy)
-        self.assertEqual(visitor.controller.status()['status'], 'queued')
-        self.assertFalse(self.providers)
+        for robot_id in ('yam-1', ROBOHOUSE):
+            self.app.robot_id = robot_id
+            self.app.extra_providers['dream'] = lambda *args: self.fail('Hosted Dream must not be constructed')
+            browser = await self.session()
+            code, _, _ = await self.call('/api/run', method='POST', payload=dict(
+                provider='dream', model=DREAM_MODEL, prompt='task', executor='dream_one'), **browser)
+            self.assertEqual(code, 200)
+            visitor = list(self.app.visitors.values())[-1]
+            self.assertIsInstance(visitor.controller._provider, ControllerExecutorPolicy)
+            self.assertEqual(visitor.controller.status()['status'], 'queued')
+            self.assertFalse(self.providers)
 
     async def test_wrong_robot_and_unknown_executor_are_rejected_before_queue(self):
-        for executor in ('dream_one', 'unknown', ''):
+        for robot_id, executor in (('unrelated-robot', 'dream_one'), ('yam-1', 'unknown'), ('yam-1', '')):
+            self.app.robot_id = robot_id
             browser = await self.session()
             code, _, _ = await self.call('/api/run', method='POST', payload=dict(
                 provider='dream', model=DREAM_MODEL, prompt='task', executor=executor), **browser)

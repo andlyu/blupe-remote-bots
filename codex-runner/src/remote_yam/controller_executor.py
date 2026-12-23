@@ -14,8 +14,8 @@ def selected_executor(executor, *, provider, model, robot_id):
         raise ValueError('Unknown controller executor')
     if provider != 'dream' or model not in ('', DREAM_MODEL):
         raise ValueError('dream_one requires Dream-1 beta')
-    if robot_id != ROBOHOUSE:
-        raise ValueError('Dream controller execution is installed only on RoboHouse YAM')
+    if robot_id not in {'yam-1', ROBOHOUSE}:
+        raise ValueError('Dream controller execution requires a supported YAM controller')
     return ControllerExecutorPolicy()
 
 

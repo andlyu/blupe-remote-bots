@@ -16,12 +16,19 @@ def test_null_executor_makes_no_execution_request(executor):
 
 
 @pytest.mark.parametrize('change', [dict(executor='unknown'), dict(executor=''),
-    dict(executor=[]), dict(provider='dream_flash'), dict(model='other'), dict(robot_id='yam-1')])
+    dict(executor=[]), dict(provider='dream_flash'), dict(model='other'), dict(robot_id='unrelated-robot')])
 def test_invalid_route_never_constructs_controller_policy(change):
     args = dict(executor='dream_one', provider='dream', model=DREAM_MODEL, robot_id=ROBOHOUSE)
     args.update(change)
     with pytest.raises(ValueError):
         selected_executor(**args)
+
+
+@pytest.mark.parametrize('robot_id', ['yam-1', ROBOHOUSE])
+def test_common_dream_route_supports_both_yam_stations(robot_id):
+    policy = selected_executor('dream_one', provider='dream', model=DREAM_MODEL, robot_id=robot_id)
+    assert isinstance(policy, ControllerExecutorPolicy)
+    assert policy.public_config()['execution_location'] == 'controller'
 
 
 def test_only_executor_envelope_is_sent_with_existing_lease_and_capability():
