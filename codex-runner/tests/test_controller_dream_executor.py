@@ -319,7 +319,8 @@ def test_observation_failure_survives_stop_without_raw_payload_or_exception():
     failure = executor.status()['failure']
     assert failure['observation'] == dict(state='failed', field='camera_right',
                                          http_status=503, cause='HTTPError')
-    assert failure['trace'] and all(row['module'].startswith('remote_yam.') for row in failure['trace'])
+    assert failure['trace'] and all(row.startswith('remote_yam.') for row in failure['trace'])
+    assert sent[-1]['message'] == 'Dream could not get the right wrist camera frame for prediction (HTTP 503).'
     assert 'private' not in str(failure) and 'secret' not in str(failure)
     assert sent[-1]['details'] == failure
     assert not submitted and not op.api_authorized
@@ -336,6 +337,54 @@ def test_recovered_input_status_does_not_turn_success_into_failure():
     assert finish(executor) == 'completed'
     assert len(submitted) == 1 and executor.status()['failure'] is None
     assert executor.status()['observation_status']['state'] == 'recovered'
+
+
+def test_first_prediction_read_failure_explains_stop_without_leaking_exception():
+    op, executor, request, submitted, sent, _ = setup()
+    read_home = op._api_observation_locked
+    def fail_read():
+        raise RuntimeError('private state')
+    def read_once():
+        op._api_observation_locked = fail_read
+        return read_home()
+    op._api_observation_locked = read_once
+    executor.request(request)
+    assert finish(executor) == 'failed'
+    assert not submitted and not op.api_authorized
+    assert sent[-1]['details']['prediction_reason'] == 'station_feedback'
+    assert 'could not read the robot state' in sent[-1]['message']
+    assert 'private' not in str(sent[-1])
+
+
+def test_unknown_prediction_failure_keeps_source_but_not_exception_text():
+    class Broken(Adapter):
+        def build_trajectory(self, *args):
+            raise RuntimeError('secret payload')
+    op, executor, request, submitted, sent, _ = setup(adapter_factory=Broken)
+    executor.request(request)
+    assert finish(executor) == 'failed'
+    assert not submitted and not op.api_authorized
+    assert sent[-1]['details']['prediction_reason'] == 'prediction_failed'
+    assert 'secret' not in str(sent[-1])
+    assert 'no more specific cause' in sent[-1]['message']
+
+
+def test_second_prediction_does_not_report_the_previous_packet():
+    from remote_yam.dream_policy import action_waypoints
+    class BadChunk(Adapter):
+        _max_commands = 2
+        def configure_run_duration(self, seconds):
+            self._max_commands = 2
+        def build_trajectory(self, prompt, obs, first):
+            if first:
+                return action_waypoints({'q_l_chunk': [], 'q_r_chunk': []}, first)
+            return super().build_trajectory(prompt, obs, first)
+    op, executor, request, submitted, sent, _ = setup(adapter_factory=BadChunk)
+    executor.request(request)
+    assert finish(executor) == 'failed'
+    assert len(submitted) == 1 and not op.api_authorized
+    assert sent[-1]['details']['native_status'] is None
+    assert sent[-1]['details']['prediction_reason'] == 'invalid_trajectory'
 
 
 def test_observation_diagnostic_ignores_untrusted_fields_and_types():

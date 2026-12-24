@@ -12,6 +12,8 @@ import time
 
 from .controller_dream import NativeControllerDream
 from .controller_executor import ROBOHOUSE
+from .dream_diagnostics import prediction_message
+from .dream_policy import DreamWorkerUnavailable
 from .dream_worker_pool import DreamWorkerPool
 
 CONTEXT = ('session_id', 'episode_id', 'lease_id')
@@ -33,6 +35,28 @@ NATIVE_FAILURE_CODES = {
     *{f'{side}_gripper_delta_limit' for side in ('left', 'right')},
     *{f'invalid_{side}_{field}' for side in ('left', 'right') for field in ('joints', 'gripper', 'gripper_start')},
 }
+
+
+def prediction_reason(error, trace):
+    """Classify local failures without publishing exception messages or locals."""
+    if isinstance(error, DreamWorkerUnavailable):
+        return 'worker_timeout' if error.reason == 'worker_timeout' else 'worker_recovery'
+    if isinstance(error, RuntimeError):
+        if str(error) in ('Dream does not own an active controller lease',
+                          'Dream lease changed during prediction; result discarded'):
+            return 'lease_changed'
+        if str(error) == 'Dream controller identity changed':
+            return 'identity_changed'
+        if str(error) == 'Dream worker timed out':
+            return 'worker_timeout'
+    if any('.controller_dream.observation:' in frame for frame in trace):
+        return 'station_feedback'
+    if any('.dream_policy.call:' in frame for frame in trace):
+        return 'worker_failure'
+    if any(frame.startswith(('remote_yam.dream_policy.action_waypoints:',
+                             'remote_yam.dream_policy.motion_limited_waypoints:')) for frame in trace):
+        return 'invalid_trajectory'
+    return 'prediction_failed'
 
 
 def workspace_held(row):
@@ -227,6 +251,7 @@ class DreamControllerExecutor:
                     return
                 with self.lock:
                     self.state = 'predicting'
+                    self.provider_failure = None
                 points = native.predict(prepared['task'])
                 if self._cancelled():
                     return
@@ -250,7 +275,8 @@ class DreamControllerExecutor:
         except Exception as error:
             if not self._cancelled():
                 with self.lock:
-                    result = (self.trajectory or {}).get('result') or {}
+                    # An earlier completed packet cannot diagnose the next prediction.
+                    result = {} if self.state == 'predicting' else (self.trajectory or {}).get('result') or {}
                     self.failure = dict(stage=self.state,
                         error_type=type(error).__name__ if type(error) in
                             (RuntimeError, ValueError, TypeError, KeyError, AttributeError) else 'other',
@@ -290,16 +316,20 @@ class DreamControllerExecutor:
                             if (isinstance(module, str) and module.startswith('remote_yam.')
                                     and all(part.isidentifier() for part in module.split('.'))
                                     and function.isidentifier()):
-                                trace.append(dict(module=module, function=function, line=tb.tb_lineno))
+                                # Session API allows scalar list items at this depth.
+                                trace.append(f'{module}.{function}:{tb.tb_lineno}'[:256])
                             tb = tb.tb_next
                         self.failure['trace'] = trace[-8:]
+                        if self.state == 'predicting' and 'observation' not in self.failure:
+                            self.failure['prediction_reason'] = prediction_reason(error, trace)
                     self.state = 'failed'
                 # Native Stop is immediate even if the runner disconnects before
                 # polling this failure. Its normal notification closes the lease.
                 context = dict(zip(CONTEXT, self.context))
                 try:
                     self._send(dict(schema_version=1, type='safety_abort', **context,
-                        code='controller_executor_failed', message='Controller Dream execution failed',
+                        code='controller_executor_failed',
+                        message=prediction_message(self.failure) or 'Controller Dream execution failed',
                         step_id=max(0, self.operator.api_last_step), observed_at=time.time(), details=self.failure))
                 except Exception:
                     pass

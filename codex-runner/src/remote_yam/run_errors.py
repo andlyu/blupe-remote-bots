@@ -3,6 +3,7 @@ import re
 
 from remote_yam.past_runs import public_robot_error, run_timed_out, public_runner_diagnostic
 from remote_yam.public_task_progress import public_text
+from remote_yam.dream_diagnostics import prediction_message
 
 
 DREAM_PROMPT_REJECTED = 'Dream1 rejected this prompt.'
@@ -68,6 +69,10 @@ def public_run_error(state):
         return DREAM_PROMPT_REJECTED
     error = state.get('error')
     safety = state.get('safety_error') or {}
+    if safety.get('code') == 'controller_executor_failed':
+        message = prediction_message(safety.get('details'))
+        if message:
+            return message
     observation = (safety.get('details') or {}).get('observation') or {}
     if observation.get('state') == 'failed':
         field = observation.get('field')

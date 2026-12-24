@@ -383,3 +383,12 @@ def test_retained_camera_failure_names_the_input_instead_of_generic_safety():
     assert public_run_error(state) == 'Run stopped: right camera frames remained unavailable (HTTP 503).'
     state['safety_error']['details']['observation'] = dict(state='failed', field='observed_at')
     assert public_run_error(state) == 'Run stopped: fresh robot feedback remained unavailable.'
+
+
+def test_controller_prediction_failure_is_public_without_raw_text():
+    state = dict(error='controller_executor_failed', safety_error=dict(code='controller_executor_failed',
+        category='hardware_safety', details=dict(stage='predicting', prediction_reason='worker_timeout')))
+    assert public_run_error(state) == 'The Dream worker timed out while waiting for a prediction.'
+    state['safety_error']['details']['prediction_reason'] = ['private data']
+    assert 'no more specific cause' in public_run_error(state)
+    assert 'private' not in public_run_error(state)
