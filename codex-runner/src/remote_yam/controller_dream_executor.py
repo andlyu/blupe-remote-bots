@@ -12,6 +12,8 @@ import time
 
 from .controller_dream import NativeControllerDream
 from .controller_executor import ROBOHOUSE
+from .dream_diagnostics import prediction_message
+from .dream_policy import DreamWorkerUnavailable
 from .dream_worker_pool import DreamWorkerPool
 from .controller_models import ROBOTS
 from .providers import PolicyComplete
@@ -36,6 +38,28 @@ NATIVE_FAILURE_CODES = {
     *{f'{side}_gripper_delta_limit' for side in ('left', 'right')},
     *{f'invalid_{side}_{field}' for side in ('left', 'right') for field in ('joints', 'gripper', 'gripper_start')},
 }
+
+
+def prediction_reason(error, trace):
+    """Classify local failures without publishing exception messages or locals."""
+    if isinstance(error, DreamWorkerUnavailable):
+        return 'worker_timeout' if error.reason == 'worker_timeout' else 'worker_recovery'
+    if isinstance(error, RuntimeError):
+        if str(error) in ('Dream does not own an active controller lease',
+                          'Dream lease changed during prediction; result discarded'):
+            return 'lease_changed'
+        if str(error) == 'Dream controller identity changed':
+            return 'identity_changed'
+        if str(error) == 'Dream worker timed out':
+            return 'worker_timeout'
+    if any('.controller_dream.observation:' in frame for frame in trace):
+        return 'station_feedback'
+    if any('.dream_policy.call:' in frame for frame in trace):
+        return 'worker_failure'
+    if any(frame.startswith(('remote_yam.dream_policy.action_waypoints:',
+                             'remote_yam.dream_policy.motion_limited_waypoints:')) for frame in trace):
+        return 'invalid_trajectory'
+    return 'prediction_failed'
 
 
 def workspace_held(row):
@@ -86,6 +110,7 @@ class DreamControllerExecutor:
         self.trajectory = None
         self.failure = None
         self.provider_failure = None
+        self.observation_status = None
         self.provider_retry = None
         self.owned_receipts = deque(maxlen=8192)
         self._send = operator.api_client.send
@@ -119,6 +144,7 @@ class DreamControllerExecutor:
                         predictions=self.predictions, predicted_waypoints=self.predicted_waypoints,
                         failure=deepcopy(self.failure),
                         provider_retry=deepcopy(self.provider_retry),
+                        observation_status=deepcopy(self.observation_status),
                         worker=self.pool.status(),
                         **({'model_id': self.model_id} if self.model_runtime else {}))
 
@@ -183,6 +209,7 @@ class DreamControllerExecutor:
             self.predictions = self.predicted_waypoints = 0
             self.failure = None
             self.provider_failure = None
+            self.observation_status = None
             self.provider_retry = None
             self.trajectory = None
             self.thread = threading.Thread(target=self._run,
@@ -202,6 +229,33 @@ class DreamControllerExecutor:
         return self.cancelled.is_set() or not self._owns(self.context)
 
     def _interaction(self, kind, message, **details):
+        states = {'camera_retry': 'retrying', 'camera_failure': 'failed',
+                  'camera_recovered': 'recovered', 'observation_retry': 'retrying',
+                  'observation_failure': 'failed', 'observation_recovered': 'recovered'}
+        if kind in states:
+            if self.model_id not in (None, 'dream_one', 'dream_flash'):
+                return
+            fields = {'observation', 'observation_source', 'observed_at', 'jetson_id',
+                      'camera_capture', 'camera_roles', 'camera_left', 'camera_top', 'camera_right',
+                      'left_joints_deg', 'right_joints_deg', 'left_gripper', 'right_gripper'}
+            field = details.get('field')
+            camera = details.get('camera')
+            if not isinstance(field, str) or field not in fields:
+                field = 'camera_' + camera if isinstance(camera, str) and camera in {'left', 'top', 'right'} else 'observation'
+            state = states[kind]
+            if kind == 'camera_failure' and details.get('retryable') is True:
+                state = 'retrying'  # The Dream collector still owns bounded recovery.
+            diagnostic = dict(state=state, field=field)
+            status = details.get('http_status')
+            if type(status) is int and 400 <= status <= 599:
+                diagnostic['http_status'] = status
+            cause = details.get('cause')
+            if isinstance(cause, str) and cause in {'TimeoutError', 'URLError', 'HTTPError', 'RuntimeError', 'ValueError', 'OSError',
+                         'ConnectionError', 'ConnectionResetError', 'ConnectionRefusedError',
+                         'RemoteDisconnected', 'SSLError', 'SSLCertVerificationError', 'IncompleteRead'}:
+                diagnostic['cause'] = cause
+            with self.lock:
+                self.observation_status = diagnostic
         if (kind == 'model_progress' and details.get('reason') == 'pool_full'
                 and details.get('retry_after_s') == 3):
             with self.lock:
@@ -260,6 +314,7 @@ class DreamControllerExecutor:
                     return
                 with self.lock:
                     self.state = 'predicting'
+                    self.provider_failure = None
                 try:
                     points = native.predict(prepared['task'])
                 except PolicyComplete:
@@ -289,7 +344,8 @@ class DreamControllerExecutor:
         except Exception as error:
             if not self._cancelled():
                 with self.lock:
-                    result = (self.trajectory or {}).get('result') or {}
+                    # An earlier completed packet cannot diagnose the next prediction.
+                    result = {} if self.state == 'predicting' else (self.trajectory or {}).get('result') or {}
                     self.failure = dict(stage=self.state,
                         error_type=type(error).__name__ if type(error) in
                             (RuntimeError, ValueError, TypeError, KeyError, AttributeError) else 'other',
@@ -317,13 +373,34 @@ class DreamControllerExecutor:
                             self.failure['receipt_error'] = row['error']
                     if self.provider_failure is not None:
                         self.failure['provider'] = deepcopy(self.provider_failure)
+                    if self.observation_status and self.observation_status['state'] == 'failed':
+                        self.failure['observation'] = deepcopy(self.observation_status)
+                    is_dream = self.model_id in (None, 'dream_one', 'dream_flash')
+                    if is_dream and not reason and not self.provider_failure:
+                        # Retain code locations, never exception messages, locals,
+                        # absolute paths, images or provider response payloads.
+                        trace, tb = [], error.__traceback__
+                        while tb is not None:
+                            module = tb.tb_frame.f_globals.get('__name__', '')
+                            function = tb.tb_frame.f_code.co_name
+                            if (isinstance(module, str) and module.startswith('remote_yam.')
+                                    and all(part.isidentifier() for part in module.split('.'))
+                                    and function.isidentifier()):
+                                # Session API allows scalar list items at this depth.
+                                trace.append(f'{module}.{function}:{tb.tb_lineno}'[:256])
+                            tb = tb.tb_next
+                        self.failure['trace'] = trace[-8:]
+                        if self.state == 'predicting' and 'observation' not in self.failure:
+                            self.failure['prediction_reason'] = prediction_reason(error, trace)
                     self.state = 'failed'
                 # Native Stop is immediate even if the runner disconnects before
                 # polling this failure. Its normal notification closes the lease.
                 context = dict(zip(CONTEXT, self.context))
                 try:
                     self._send(dict(schema_version=1, type='safety_abort', **context,
-                        code='controller_executor_failed', message='Controller Dream execution failed',
+                        code='controller_executor_failed',
+                        message=(prediction_message(self.failure) if is_dream else None)
+                                or 'Controller Dream execution failed',
                         step_id=max(0, self.operator.api_last_step), observed_at=time.time(), details=self.failure))
                 except Exception:
                     pass

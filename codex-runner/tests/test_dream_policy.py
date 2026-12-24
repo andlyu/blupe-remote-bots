@@ -286,9 +286,13 @@ def test_camera_failure_is_reported_instead_of_reusing_old_history(tmp_path, mon
     monkeypatch.setattr('remote_yam.dream_policy.OBSERVATION_RECOVERY_S', .01)
     provider = adapter(tmp_path)
     provider.observation_source = lambda: dict(observation(), observed_at=0)
+    events = []
+    provider.interaction_sink = lambda kind, message, **details: events.append((kind, details))
     try:
         with pytest.raises(RuntimeError, match='capture failed'):
             provider.build_trajectory('move', observation(), 0)
+        assert any(kind == 'observation_failure' and details['field'] == 'observed_at'
+                   for kind, details in events)
     finally:
         provider.close_transport()
 

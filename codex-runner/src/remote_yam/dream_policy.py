@@ -447,21 +447,26 @@ class DreamAdapter:
                 with self._changed:
                     # Never use a prior sample while current feedback is unavailable.
                     self._history.clear()
+                if self.interaction_sink and (first_failure or not retrying):
+                    self.interaction_sink('observation_retry' if retrying else 'observation_failure',
+                        'Dream observation unavailable: ' + str(error),
+                        field=error.field, retrying=retrying, recovery_window_s=OBSERVATION_RECOVERY_S)
+                with self._changed:
+                    # The waiting predictor may stop the lease as soon as it wakes.
                     if not retrying:
                         self._failure = 'Dream observation capture failed: ' + str(error)
                         if error.retryable:
                             self._failure += ' (recovery timed out)'
                     self._changed.notify_all()
-                if self.interaction_sink and (first_failure or not retrying):
-                    self.interaction_sink('observation_retry' if retrying else 'observation_failure',
-                        'Dream observation unavailable: ' + str(error),
-                        field=error.field, retrying=retrying, recovery_window_s=OBSERVATION_RECOVERY_S)
                 if not retrying:
                     return
             except Exception as error:
                 if not self._cancelled():
                     with self._changed:
                         self._history.clear()
+                    self._interaction('observation_failure', 'Dream observation capture failed',
+                                      field='observation', cause=type(error).__name__)
+                    with self._changed:
                         self._failure = 'Dream observation capture failed (' + type(error).__name__ + ')'
                         self._changed.notify_all()
                 return
