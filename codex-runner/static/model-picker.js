@@ -2,7 +2,7 @@
 (function(root) {
   'use strict';
   function createModelPicker({$, api, storage, changed = () => {}, context = () => ''}) {
-    const defaults = {openai:'gpt-6.2-astra', codex:'gpt-6.2-astra', anthropic:'claude-opus-5-5', claude:'claude-opus-5-5', guest_astra:'gpt-6.2-astra', guest_claude:'claude-opus-5-5'};
+    const defaults = {openai:'gpt-6.3-astra', codex:'gpt-6.3-astra', anthropic:'claude-opus-5-5', claude:'claude-opus-5-5', guest_astra:'gpt-6.3-astra', guest_claude:'claude-opus-5-5'};
     const selected = new Map(), catalogs = new Map();
     let provider = null, fixed = false, lockedModel = false, generation = 0, loading = false, effortIdentity = null;
     const key = name => 'blupe-model:' + name;
@@ -53,7 +53,8 @@
       const identity = effortKey();
       let saved; try { saved = storage?.getItem(identity); } catch (_) {}
       const fallbackDefault = ['claude','guest_claude'].includes(provider) ? 'medium' : provider === 'guest_astra' ? 'high' : efforts[0];
-      defaultEffort = ['xhigh', entry?.default_reasoning_effort, fallbackDefault].find(effort => efforts.includes(effort)) || efforts[0];
+      const preferred = $('model').value.trim() === 'gpt-6.3-astra' ? ['ultra', 'xhigh'] : ['xhigh'];
+      defaultEffort = [...preferred, entry?.default_reasoning_effort, fallbackDefault].find(effort => efforts.includes(effort)) || efforts[0];
       field.replaceChildren(...efforts.map(effort => nodeOption(effort, labels[effort])));
       field.value = efforts.includes(saved) ? saved : effortIdentity === identity && efforts.includes(previous) ? previous : defaultEffort;
       effortIdentity = identity;
@@ -99,6 +100,8 @@
       if (fixed) return;
       let saved = selected.get(provider);
       if (saved === undefined) { try { saved = storage?.getItem(key(provider)); } catch (_) {} }
+      // Retire the old picker default without changing an explicit run or its history.
+      if (saved === 'gpt-6.2-astra') saved = null;
       $('model').value = lockedModel ? defaults[provider] : saved || defaults[provider];
       $('refreshModels').disabled = $('model').disabled;
       renderCatalog();
