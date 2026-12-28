@@ -337,6 +337,50 @@ def test_transient_observation_gap_recovers_with_real_new_sample(tmp_path, gap):
         provider.close_transport()
 
 
+class FeedbackUnavailable(RuntimeError):
+    """Same name as the controller's error for a missed joint sample."""
+
+
+class ServoFaultHolding(RuntimeError):
+    """Same name as the controller's motor fault."""
+
+
+def test_a_missed_joint_sample_is_read_again_and_never_used(tmp_path):
+    provider = adapter(tmp_path)
+    reads, events = [], []
+    def source():
+        reads.append(1)
+        if len(reads) == 1:
+            raise FeedbackUnavailable('Current joint feedback temporarily unavailable or stale')
+        return observation()
+    provider.observation_source = source
+    provider.interaction_sink = lambda kind, *args, **kwargs: events.append(kind)
+    try:
+        assert provider.build_trajectory('move', observation(), 0) and len(reads) >= 2
+        assert 'observation_retry' in events and 'observation_failure' not in events
+        assert provider._failure is None
+    finally:
+        provider.close_transport()
+
+
+@pytest.mark.parametrize('error,reads_again', [(FeedbackUnavailable, True), (ServoFaultHolding, False), (RuntimeError, False)])
+def test_lasting_or_real_faults_still_end_the_run(tmp_path, monkeypatch, error, reads_again):
+    monkeypatch.setattr('remote_yam.dream_policy.OBSERVATION_RECOVERY_S', .25)
+    provider = adapter(tmp_path)
+    reads = []
+    def source():
+        reads.append(1)
+        raise error('stopped')
+    provider.observation_source = source
+    try:
+        with pytest.raises(RuntimeError, match='observation read failed'):
+            provider.build_trajectory('move', observation(), 0)
+        assert (len(reads) > 1) == reads_again
+        assert not any(command == 'predict' for command, _ in provider._worker.calls)
+    finally:
+        provider.close_transport()
+
+
 def test_persistent_missing_measurement_times_out_without_inference(tmp_path, monkeypatch):
     monkeypatch.setattr('remote_yam.dream_policy.OBSERVATION_RECOVERY_S', .25)
     provider = adapter(tmp_path)

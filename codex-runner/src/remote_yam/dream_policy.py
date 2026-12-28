@@ -327,8 +327,11 @@ class DreamAdapter:
         try:
             raw = self.observation_source()
         except Exception as error:
+            # The controller calls a missed joint sample temporary, not a motor fault. A servo fault stays final.
+            missed_sample = type(error).__name__ == 'FeedbackUnavailable'
             raise DreamObservationError('Station observation read failed (' + type(error).__name__ + ')',
-                field='observation_source', retryable=isinstance(error, (OSError, TimeoutError, ConnectionError))) from None
+                field='observation_source',
+                retryable=missed_sample or isinstance(error, (OSError, TimeoutError, ConnectionError))) from None
         if not isinstance(raw, dict):
             raise DreamObservationError('Station observation must be an object', field='observation')
         observation = raw.get('observation') or raw.get('payload') or raw
