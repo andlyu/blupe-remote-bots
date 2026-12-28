@@ -427,6 +427,7 @@ class CodexAdapter(RoboCurveResponsesAdapter):
         with tempfile.TemporaryFile() as stdin, tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
             stdin.write(prompt.encode())
             stdin.seek(0)
+            from .subscription_setup import note_inference
             process = subprocess.Popen(command, stdin=stdin, stdout=stdout, stderr=stderr,
                                        cwd=root, env=codex_environment(), start_new_session=True)
             deadline = time.monotonic() + self._timeout_s
@@ -457,7 +458,9 @@ class CodexAdapter(RoboCurveResponsesAdapter):
                     if callable(interaction):
                         interaction('tool_result','Codex process failed before response acceptance.',
                                     diagnostic=diagnostic)
-                    raise RuntimeError(codex_failure(output + stderr.read(1_000_000))+
+                    failure = codex_failure(output + stderr.read(1_000_000))
+                    note_inference('codex', failure)
+                    raise RuntimeError(failure +
                                        ' CLI exit code: '+str(process.returncode)+'.')
                 stdout.seek(0)
                 raw = stdout.read(8_000_001)
@@ -469,6 +472,8 @@ class CodexAdapter(RoboCurveResponsesAdapter):
                     raise RuntimeError('Codex returned malformed events; no motion sent') from None
                 if any(not isinstance(event, dict) for event in events):
                     raise RuntimeError('Codex returned invalid events; no motion sent')
+                failed = [event for event in events if event.get('type') == 'turn.failed']
+                note_inference('codex', codex_failure(json.dumps(failed[-1]).encode()) if failed else None)
                 return events
             finally:
                 if process.poll() is None:

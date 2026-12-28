@@ -1,7 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from remote_yam.subscription_setup import probe_subscription, verify_subscription
+from remote_yam import subscription_setup
+from remote_yam.subscription_setup import launch_subscription, note_inference, probe_subscription, verify_subscription
 from remote_yam.run_errors import public_run_error
 
 
@@ -51,3 +52,40 @@ class SubscriptionVerificationTests(unittest.TestCase):
             label = public_run_error({'error': 'RuntimeError: ' + error})
             self.assertIn('subscription sign-in', label)
             self.assertNotIn('API credentials', label)
+
+
+class RunStartsAtOnceTests(unittest.TestCase):
+    READY = {'ready': True, 'state': 'ready', 'message': 'Signed in'}
+
+    def setUp(self):
+        subscription_setup._known_failure.clear()
+        self.addCleanup(subscription_setup._known_failure.clear)
+
+    def test_astra_run_joins_without_a_test_request(self):
+        with patch('remote_yam.codex_policy.codex_status', return_value=self.READY),              patch('remote_yam.subscription_setup.probe_subscription') as probe:
+            self.assertTrue(launch_subscription('codex')['ready'])
+            probe.assert_not_called()
+
+    def test_signed_out_astra_is_still_refused(self):
+        with patch('remote_yam.codex_policy.codex_status', return_value={
+                'ready': False, 'state': 'login_required', 'message': 'Sign in'}):
+            self.assertFalse(launch_subscription('codex')['ready'])
+
+    def test_a_refused_subscription_is_checked_before_the_next_run(self):
+        with patch('remote_yam.codex_policy.codex_status', return_value=self.READY),              patch('remote_yam.subscription_setup.probe_subscription') as probe:
+            note_inference('codex', 'Codex subscription usage limit reached.')
+            probe.side_effect = RuntimeError('usage limit')
+            self.assertEqual(launch_subscription('codex')['state'], 'usage_limit')
+            probe.side_effect, probe.return_value = None, 'gpt-6-astra'
+            self.assertTrue(launch_subscription('codex')['verified'])
+            launch_subscription('codex')
+            self.assertEqual(probe.call_count, 2)
+
+    def test_timeouts_do_not_hold_up_the_next_run(self):
+        note_inference('codex', 'Codex inference timed out; no motion sent')
+        self.assertNotIn('codex', subscription_setup._known_failure)
+
+    def test_claude_still_verifies_first(self):
+        with patch('remote_yam.claude_policy.claude_status', return_value=self.READY),              patch('remote_yam.subscription_setup.probe_subscription', return_value='m') as probe:
+            launch_subscription('claude')
+            probe.assert_called_once()

@@ -1,6 +1,8 @@
 """Local setup guidance and live subscription checks, without robot transport."""
 import time
 
+_known_failure = set()       # providers whose last answered request was refused for sign-in or usage
+
 
 def subscription_status(provider):
     if provider == 'codex':
@@ -16,10 +18,41 @@ def subscription_status(provider):
     else:
         raise ValueError('Unknown subscription provider')
     if status['ready']:
-        status = {**status, 'message': f'{label} login found locally. Run verifies a live model request before joining the queue.'}
+        status = {**status, 'message': f'{label} login found locally. ' + ('Run joins the queue at once.' if provider == 'codex'
+                                                  else 'Run verifies a live model request before joining the queue.')}
     return {**status, 'provider': provider, 'label': label, 'setup_prompt': prompt,
             'verified': False,
-            'availability_note': 'Run and Check again send a small verification request using your subscription.'}
+            'availability_note': 'Check again sends a small verification request using your subscription.'
+            if provider == 'codex' else
+            'Run and Check again send a small verification request using your subscription.'}
+
+
+def failure_state(error):
+    text = str(error).lower()
+    if any(term in text for term in ('needs sign-in', 'needs chatgpt sign-in', 'oauth', 'authentication', 'token_expired')):
+        return 'login_required'
+    if any(term in text for term in ('usage limit', 'rate limit', 'quota')):
+        return 'usage_limit'
+    return 'verification_failed'
+
+
+def note_inference(provider, error=None):
+    """Remember whether the subscription itself refused the last model request."""
+    if error is None:
+        _known_failure.discard(provider)
+    elif failure_state(error) != 'verification_failed':
+        _known_failure.add(provider)
+
+
+def launch_subscription(provider, model=''):
+    """Let Run join the queue at once, so the arms start moving while the model gets ready.
+
+    The first model decision proves the subscription. A live request is sent before
+    joining only when the last one was refused for sign-in or usage.
+    """
+    if provider != 'codex' or provider in _known_failure:
+        return verify_subscription(provider, model)
+    return subscription_status(provider)
 
 
 def probe_subscription(provider, model=''):
@@ -54,15 +87,14 @@ def probe_subscription(provider, model=''):
 def subscription_failure(provider, error, *, setup=None):
     """Map sanitized adapter failures without exposing raw CLI or account data."""
     setup = setup or subscription_status(provider)
-    text = str(error).lower()
-    if any(term in text for term in ('needs sign-in', 'needs chatgpt sign-in', 'oauth', 'authentication', 'token_expired')):
-        state = 'login_required'
+    state = failure_state(error)
+    if state == 'login_required':
         instruction = 'Run `claude auth login`.' if provider == 'claude' else 'Sign in again with Codex using your ChatGPT account.'
         message = f"{setup['label']} subscription sign-in expired or was rejected. {instruction}"
-    elif any(term in text for term in ('usage limit', 'rate limit', 'quota')):
-        state, message = 'usage_limit', f"{setup['label']} subscription usage limit reached. Wait for it to reset, then check again."
+    elif state == 'usage_limit':
+        message = f"{setup['label']} subscription usage limit reached. Wait for it to reset, then check again."
     else:
-        state, message = 'verification_failed', f"Could not verify {setup['label']} with a live model request. Check the connection, model access and local setup, then try again."
+        message = f"Could not verify {setup['label']} with a live model request. Check the connection, model access and local setup, then try again."
     return {**setup, 'ready': False, 'verified': False, 'state': state, 'message': message}
 
 
@@ -73,7 +105,9 @@ def verify_subscription(provider, model=''):
     try:
         verified_model = probe_subscription(provider, model)
     except (RuntimeError, OSError) as exc:
+        note_inference(provider, exc)
         return subscription_failure(provider, exc, setup=setup)
+    note_inference(provider)
     return {**setup, 'ready': True, 'verified': True, 'state': 'verified',
             'model': verified_model, 'verified_at': time.time(),
             'message': f"{setup['label']} subscription verified with a live model response. Your run can now join the queue."}

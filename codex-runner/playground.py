@@ -1265,8 +1265,8 @@ class HostedRunner:
                     | ({'anthropic'} | ({'claude'} if self.local_claude else set()) if claude_supported else set())):
                 raise RequestError(400, 'This robot requires an OpenAI or supported local Codex runner')
             if name in {'codex', 'claude'}:
-                from remote_yam.subscription_setup import verify_subscription
-                setup = verify_subscription(name, model)
+                from remote_yam.subscription_setup import launch_subscription
+                setup = launch_subscription(name, model)
                 visitor.subscription_prompts[name] = setup['setup_prompt']
                 if not setup['ready']:
                     raise RequestError(409, f"{setup['label']} needs setup on this computer. " + setup['message'], setup=setup)

@@ -57,7 +57,7 @@ def test_subscription_speed_reaches_selected_model(app, name, model, speed):
     runner, _ = app
     provider = ScriptedAdapter([])
     runner.provider_factory = Mock(return_value=provider)
-    with patch('remote_yam.subscription_setup.subscription_status', return_value={'ready': True}), \
+    with patch('remote_yam.subscription_setup.subscription_status', return_value={'ready': True, 'setup_prompt': ''}), \
          patch('remote_yam.subscription_setup.verify_subscription', return_value={'ready': True, 'setup_prompt': ''}):
         _, _, session = call(runner, '/api/session', {})
         payload = dict(provider=name, model=model, prompt='Inspect the scene')
