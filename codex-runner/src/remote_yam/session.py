@@ -23,7 +23,7 @@ MAX_DREAM_COMMANDS = 1200 * 10 + MAX_WAYPOINTS_PER_PACKET
 def command_budget(provider="", run_duration_s=300):
     # One in-flight packet may extend past the selected deadline. Keep the
     # deadline authoritative while bounding all accepted Dream waypoints.
-    if provider in ('dream', 'dream_flash') and type(run_duration_s) is int and 600 < run_duration_s <= 1200:
+    if provider in ('dream', 'dream_flash') and type(run_duration_s) is int and 600 <= run_duration_s <= 1200:
         return run_duration_s * 10 + MAX_WAYPOINTS_PER_PACKET
     return MAX_COMMANDS
 

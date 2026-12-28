@@ -22,7 +22,7 @@ def test_twelve_thousand_waypoints_pass_real_dream_conversion_and_mock_transport
 
 
 @pytest.mark.parametrize('provider,seconds,limit',[('dream',120,3000),('dream_flash',120,3000),
-    ('dream',600,3000),('dream',601,6310),('dream',1200,12300),('dream_flash',1200,12300),
+    ('dream',599,3000),('dream',600,6300),('dream_flash',600,6300),('openai',600,3000),('dream',601,6310),('dream',1200,12300),('dream_flash',1200,12300),
     ('openai',1200,3000),('anthropic',1200,3000),('',1200,3000)])
 def test_only_extended_dream_runs_gain_a_bounded_budget(provider,seconds,limit):
     assert command_budget(provider,seconds)==limit
@@ -50,3 +50,12 @@ def test_real_controller_event_loop_crosses_old_ceiling_with_sustained_packets(p
         assert len(api.trajectory_log)==600
         assert controller._command_limit==12300
     finally:controller.stop()
+
+
+def test_a_ten_minute_run_keeps_going_past_step_2977():
+    # Run 002-hex-try2 of December 28, 2026 stopped here: 2977 + 24 is one step over 3000.
+    action={key:[[0]*6+[.5] for _ in range(48)] for key in ['q_l_chunk','q_r_chunk']}
+    with pytest.raises(ValueError,match='waypoint budget'):action_waypoints(action,2977,max_commands=3000)
+    limit=command_budget('dream',600)
+    assert [p['step_id'] for p in action_waypoints(action,2977,max_commands=limit)][-1]==3000
+    assert limit>=600*10+300
