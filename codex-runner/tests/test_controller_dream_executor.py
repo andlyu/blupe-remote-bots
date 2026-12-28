@@ -1,3 +1,4 @@
+import math
 import threading
 import time
 from types import SimpleNamespace
@@ -423,3 +424,143 @@ def test_exhausted_transient_camera_batch_is_not_yet_terminal():
                           http_status=503, retryable=True)
     assert executor.status()['observation_status'] == dict(
         state='retrying', field='camera_right', http_status=503)
+
+
+UPPER = 1.5076232672595429  # YAM-1 left joint 4
+
+
+class LongMove(Adapter):
+    """Three waypoints; the last two ask for left joint 4 past its upper limit."""
+    targets = (80., 88., 95.)
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.details, self.failures = [], []
+    def build_trajectory(self, prompt, obs, first):
+        return [dict(step_id=first + i, left_joints_deg=[1., 1., 1., value, 1., 1.],
+                     right_joints_deg=[2.]*6, left_gripper=.1 * i, right_gripper=.7)
+                for i, value in enumerate(self.targets)]
+    def trajectory_adjusted(self, details):
+        super().trajectory_adjusted(details)
+        self.details.append(details)
+    def trajectory_failed(self, *args, **kwargs):
+        super().trajectory_failed(*args, **kwargs)
+        self.failures.append((args, kwargs))
+
+
+def limits(op):
+    lower, upper = [-1.6]*12, [2.]*12
+    upper[3] = UPPER
+    op._safety_guardrails = SimpleNamespace(_config=SimpleNamespace(
+        joint_lower_rad=lower, joint_upper_rad=upper))
+
+
+def complete(op, payload):
+    context = {k: payload[k] for k in ('session_id', 'episode_id', 'lease_id')}
+    receipt = dict(context, trajectory_id=payload['trajectory_id'])
+    op.api_client.send(dict(receipt, type='trajectory_result', status='accepted'))
+    for point in payload['waypoints']:
+        op.api_client.send(dict(receipt, type='trajectory_progress', step_id=point['step_id']))
+    last = payload['waypoints'][-1]
+    op.api_client.send(dict(context, type='observation', step_id=last['step_id'] + 1, settled=True,
+        left_joints_deg=last['left_joints_deg'], right_joints_deg=last['right_joints_deg']))
+    op.api_last_step = last['step_id']
+    op.api_client.send(dict(receipt, type='trajectory_result', status='completed'))
+    return []
+
+
+def refuse(payload, code, waypoint):
+    return [dict(payload, type='trajectory_result', status='rejected', code=code,
+                 details=dict(waypoint=waypoint))]
+
+
+def test_joint_past_its_limit_stops_at_the_limit_and_the_run_goes_on():
+    op, executor, request, submitted, sent, adapters = setup(complete, LongMove)
+    limits(op)
+    executor.request(request)
+    assert finish(executor) == 'completed', executor.status()['failure']
+    held = math.degrees(UPPER - .02)
+    points = submitted[0]['waypoints']
+    assert [p['left_joints_deg'][3] for p in points] == pytest.approx([80., held, held])
+    # Every other joint, both grippers and the step IDs are as Dream asked.
+    assert [p['left_gripper'] for p in points] == [0., .1, .2]
+    assert all(p['left_joints_deg'][:3] == [1.]*3 and p['right_joints_deg'] == [2.]*6 for p in points)
+    # Dream continues from the position that was sent, not from the refused one.
+    assert adapters[0].details[0]['left_joints_deg'][3] == pytest.approx(held)
+    assert 'left joint 4 upper limit' in adapters[0].details[0]['boundaries'][0]
+    assert executor.status()['limited_packets'] == 1 and op.api_authorized
+
+
+def test_moves_inside_the_limits_are_sent_unchanged():
+    class Inside(LongMove):
+        targets = (80., 85., math.degrees(UPPER))
+    op, executor, request, submitted, sent, adapters = setup(complete, Inside)
+    limits(op)
+    executor.request(request)
+    assert finish(executor) == 'completed'
+    assert [p['left_joints_deg'][3] for p in submitted[0]['waypoints']] == list(Inside.targets)
+    assert not adapters[0].details and executor.status()['limited_packets'] == 0
+
+
+def test_predicted_collision_holds_the_last_allowed_position():
+    def collide(op, payload):
+        return refuse(payload, 'predicted_collision', 2) if len(submitted) == 1 else complete(op, payload)
+    op, executor, request, submitted, sent, adapters = setup(collide, LongMove)
+    executor.request(request)
+    assert finish(executor) == 'completed', executor.status()['failure']
+    first, second = submitted
+    assert first['trajectory_id'] != second['trajectory_id']
+    assert second['waypoints'][:2] == first['waypoints'][:2]
+    assert second['waypoints'][2] == dict(first['waypoints'][1], step_id=2)
+    assert adapters[0].details[0]['left_joints_deg'][3] == 88.
+    assert op.api_authorized and not [p for p in sent if p['type'] == 'safety_abort']
+
+
+def test_move_with_no_allowed_start_sends_nothing_and_dream_plans_again():
+    def collide(op, payload):
+        return refuse(payload, 'predicted_collision', 0) if len(submitted) == 1 else complete(op, payload)
+    class Twice(LongMove):
+        calls = 0
+        def build_trajectory(self, *args):
+            type(self).calls += 1
+            return super().build_trajectory(*args)
+    op, executor, request, submitted, sent, adapters = setup(collide, Twice)
+    executor.request(request)
+    assert finish(executor) == 'completed', executor.status()['failure']
+    assert Twice.calls == 2
+    assert adapters[0].failures[0][0][0] == 'predicted_collision'
+    assert submitted[1]['waypoints'][0]['step_id'] == 0  # Refused step IDs stay free.
+
+
+def test_check_that_stops_a_move_on_the_way_keeps_the_run():
+    def stopped(op, payload):
+        receipt = {k: payload[k] for k in ('session_id', 'episode_id', 'lease_id', 'trajectory_id')}
+        op.api_client.send(dict(receipt, type='trajectory_result', status='accepted'))
+        op.api_client.send(dict(receipt, type='trajectory_progress', step_id=0))
+        op.api_last_step = 2
+        op.api_client.send(dict(receipt, type='trajectory_result', status='aborted', step_id=1,
+                                code='predicted_collision', details=dict(waypoint=1)))
+        return []
+    op, executor, request, submitted, sent, adapters = setup(stopped, LongMove)
+    executor.request(request)
+    assert finish(executor) == 'completed', executor.status()['failure']
+    assert adapters[0].failures[0][0][2] == 1 and executor.status()['waypoints'] == 1
+
+
+@pytest.mark.parametrize('code', ['collision_checker_failed', 'safety_guardrails_unavailable',
+    'physical_execution_failure', 'start_joint_3_outside_limits', 'operator_not_authorized', 'lease_mismatch'])
+def test_other_refusals_still_end_the_run(code):
+    op, executor, request, submitted, sent, adapters = setup(
+        lambda op, payload: refuse(payload, code, 1), LongMove)
+    executor.request(request)
+    assert finish(executor) == 'failed'
+    assert len(submitted) == 1 and not op.api_authorized
+
+
+def test_stop_during_a_refusal_sends_no_shorter_move():
+    def stopped(op, payload):
+        executor.cancel()
+        return refuse(payload, 'predicted_collision', 2)
+    op, executor, request, submitted, sent, adapters = setup(stopped, LongMove)
+    executor.request(request)
+    assert finish(executor) == 'cancelled'
+    assert len(submitted) == 1

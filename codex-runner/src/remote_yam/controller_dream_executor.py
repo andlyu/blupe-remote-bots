@@ -9,6 +9,7 @@ from collections import deque
 import math
 import threading
 import time
+import uuid
 
 from .controller_dream import NativeControllerDream
 from .controller_executor import ROBOHOUSE
@@ -77,6 +78,56 @@ def workspace_held(row):
                  and result.get('step_id') == min(points[0]['step_id'] + row['progress'], last))))
 
 
+# The native guard accepts targets this far past a joint limit (its Home rounding).
+JOINT_LIMIT_TOLERANCE_RAD = .001
+# A limited joint stops a little inside, so settling error cannot leave the arm
+# past the limit, where the guard would refuse every following move.
+JOINT_LIMIT_CLEARANCE_RAD = .02
+# Refusals about where a target is, not about feedback, authority or the checks.
+# The controller already repairs or holds moves that leave the workspace.
+PATH_LIMIT_CODES = {'predicted_collision', 'adjacent_delta_limit', 'joint_velocity_limit',
+                    *{f'joint_{joint}_outside_limits' for joint in range(12)}}
+POSITION_KEYS = ('left_joints_deg', 'right_joints_deg', 'left_gripper', 'right_gripper')
+
+
+def limit_joints(points, lower, upper):
+    """Stop joints at their limits; the native guard still checks every result.
+
+    Only joints with a target the guard would refuse are changed. Returns the
+    points and a short name for each limit that was reached.
+    """
+    points, reached = deepcopy(points), []
+    for joint, (lo, hi) in enumerate(zip(lower, upper)):
+        side, index = ('left', 'right')[joint // 6], joint % 6
+        key = side + '_joints_deg'
+        values = [math.radians(point[key][index]) for point in points]
+        below = min(values) < lo - JOINT_LIMIT_TOLERANCE_RAD
+        above = max(values) > hi + JOINT_LIMIT_TOLERANCE_RAD
+        if not (below or above):
+            continue
+        clearance = min(JOINT_LIMIT_CLEARANCE_RAD, (hi - lo) / 2)
+        for point, value in zip(points, values):
+            limited = max(value, lo + clearance) if below else value
+            limited = min(limited, hi - clearance) if above else limited
+            if limited != value:
+                point[key][index] = math.degrees(limited)
+        for hit, bound, name in ((below, lo, 'lower'), (above, hi, 'upper')):
+            if hit:
+                reached.append(f'{side} joint {index + 1} {name} limit {math.degrees(bound):.1f} deg')
+    return points, reached
+
+
+def path_limited(row):
+    """A move the guard stopped at a safe place: nothing sent, or a held prefix."""
+    result, points = row.get('result') or {}, row['payload']['waypoints']
+    if result.get('code') not in PATH_LIMIT_CODES or row['error']:
+        return False
+    if result.get('status') == 'rejected':
+        return not row['accepted'] and row['progress'] == 0
+    return (result.get('status') == 'aborted' and row['accepted'] and row['progress'] < len(points)
+            and result.get('step_id') == points[row['progress']]['step_id'])
+
+
 class DreamControllerExecutor:
     guarded_native_dream_protocol = 1
 
@@ -107,6 +158,7 @@ class DreamControllerExecutor:
         self.state = 'idle'
         self.packets = self.waypoints = 0
         self.predictions = self.predicted_waypoints = 0
+        self.limited_packets, self.last_limit = 0, None
         self.trajectory = None
         self.failure = None
         self.provider_failure = None
@@ -142,6 +194,7 @@ class DreamControllerExecutor:
         with self.lock:
             return dict(state=self.state, packets=self.packets, waypoints=self.waypoints,
                         predictions=self.predictions, predicted_waypoints=self.predicted_waypoints,
+                        limited_packets=self.limited_packets, last_limit=self.last_limit,
                         failure=deepcopy(self.failure),
                         provider_retry=deepcopy(self.provider_retry),
                         observation_status=deepcopy(self.observation_status),
@@ -207,6 +260,7 @@ class DreamControllerExecutor:
             self.state = 'preparing'
             self.packets = self.waypoints = 0
             self.predictions = self.predicted_waypoints = 0
+            self.limited_packets, self.last_limit = 0, None
             self.failure = None
             self.provider_failure = None
             self.observation_status = None
@@ -416,9 +470,44 @@ class DreamControllerExecutor:
                 self.native = None
 
     def _dispatch(self, payload):
+        """Send a move; stop it at the last allowed position if the guard refuses it.
+
+        The guard decides every time. A refused move has not started, so its step
+        IDs are free. Each retry keeps a shorter start of the same move and holds
+        its last position. A move with no allowed start is left to _wait_trajectory.
+        """
+        payload, reached = deepcopy(payload), []
+        config = getattr(getattr(self.operator, '_safety_guardrails', None), '_config', None)
+        if config is not None:
+            payload['waypoints'], reached = limit_joints(payload['waypoints'],
+                config.joint_lower_rad, config.joint_upper_rad)
+        for retry in range(4):
+            responses = self._send_packet(payload, reached)
+            with self.lock:
+                row = deepcopy(self.trajectory)
+            result = row['result'] or {}
+            waypoint = (result.get('details') or {}).get('waypoint')
+            points = payload['waypoints']
+            if (retry == 3 or self._cancelled() or result.get('status') != 'rejected'
+                    or not path_limited(row) or type(waypoint) is not int
+                    or not 0 < waypoint < len(points)):
+                break
+            held = {key: points[waypoint - 1][key] for key in POSITION_KEYS if key in points[waypoint - 1]}
+            payload = dict(payload, trajectory_id='dream-' + uuid.uuid4().hex, dispatched_at=time.time(),
+                waypoints=points[:waypoint] + [dict(point, **deepcopy(held)) for point in points[waypoint:]])
+            reached = [*reached, f"{result['code']} after waypoint {waypoint}"]
+        return responses
+
+    def _limited(self, reason):
+        with self.lock:
+            self.limited_packets += 1
+            self.last_limit = reason
+
+    def _send_packet(self, payload, reached):
         with self.lock:
             self.trajectory = dict(payload=deepcopy(payload), accepted=False, progress=0,
-                                   result=None, observation=None, adjustment=None, error=False)
+                                   result=None, observation=None, adjustment=None, error=False,
+                                   limits=list(reached))
             self.owned_receipts.append(tuple(payload[k] for k in CONTEXT) + (payload['trajectory_id'],))
         dispatch = (self.operator.api_handle_native_dream_trajectory
                     if getattr(self.operator, 'guarded_trajectories', False)
@@ -493,6 +582,12 @@ class DreamControllerExecutor:
                         if type(target.get('changed_waypoints')) is not int or not 1 <= target['changed_waypoints'] <= count:
                             raise RuntimeError('Invalid native workspace replacement')
                         native.trajectory_adjusted(target)
+                    elif row['limits']:
+                        # Replan from the position actually sent, not the refused one.
+                        native.trajectory_adjusted({**{key: points[-1][key] for key in POSITION_KEYS},
+                                                    'boundaries': row['limits']})
+                    if row['limits']:
+                        self._limited('; '.join(row['limits']))
                     mismatch = False
                     for side in ('left', 'right'):
                         key = side + '_joints_deg'
@@ -512,6 +607,14 @@ class DreamControllerExecutor:
                     and row['accepted'] and row['progress'] == count and result.get('step_id') == last)
                 if details.get('recoverable') is True and (held or settling):
                     native.trajectory_failed(code, 'Native controller held the packet', row['progress'], feedback=details)
+                    self.cancelled.wait(.25)
+                    return row['progress']
+                if path_limited(row):
+                    # No allowed start, or a check stopped it on the way. The arm
+                    # holds its position and Dream plans again from there.
+                    self._limited(code)
+                    native.trajectory_failed(code, 'The controller cannot move further this way', row['progress'],
+                                             feedback=dict(boundaries=[*row['limits'], code]))
                     self.cancelled.wait(.25)
                     return row['progress']
                 raise RuntimeError('Native controller rejected Dream packet')
