@@ -33,9 +33,10 @@ def transformed_frame(frame, factor):
 
 
 def preview_jpeg(frame, factor):
+    from remote_yam.dream_policy import FRAME_SIZES  # Preview exactly what Dream receives.
     image = transform_image(frame.jpeg, factor)
     output = io.BytesIO()
-    image.resize((320, 176), Image.Resampling.LANCZOS).save(output, format='JPEG', quality=85)
+    image.resize(FRAME_SIZES[frame.name], Image.Resampling.LANCZOS).save(output, format='JPEG', quality=85)
     return output.getvalue()
 
 
