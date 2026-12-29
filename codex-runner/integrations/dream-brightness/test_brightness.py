@@ -81,7 +81,7 @@ def test_actual_adapter_encoded_inputs_match_preview_and_half_brightness(tmp_pat
             encoded = base64.b64decode(ticks[factor]['frames']['video.' + mapping[frame.name]])
             assert encoded == preview_jpeg(frame, factor)
             with Image.open(io.BytesIO(encoded)) as image:
-                assert image.size == (320, 176)
+                assert image.size == ((640, 360) if frame.name == 'top' else (320, 176))
                 assert image.format == 'JPEG'
     for key in ticks[1]['frames']:
         def means(factor):
