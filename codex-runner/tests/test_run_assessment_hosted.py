@@ -98,3 +98,53 @@ class AssessmentHostedTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((code,body['total'],body['scores'][0]['denominator']),(200,0,0))
         self.assertEqual(body['scores'][0]['model'],'M')
         self.assertIsNone(body['scores'][0]['rate'])
+
+
+class CatalogSharingTests(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp = test_hosted.HostedTests.asyncSetUp
+    asyncTearDown = test_hosted.HostedTests.asyncTearDown
+    call = test_hosted.HostedTests.call
+    session = test_hosted.HostedTests.session
+    catalog = AssessmentHostedTests.catalog
+
+    def prepare(self):
+        import threading
+        self.app.run_assessments = RunAssessments(self.app.root/'sharing-tests.sqlite3')
+        self.app.past_runs.page = Mock(return_value={'stale': False, 'runs': [
+            {'episode_id': 'ep_1', 'robot_id': 'yam-1', 'prompt': 'Stack', 'started_at': 1, 'model': 'M'}]})
+        self.threads = []
+        def snapshot(rows):
+            self.threads.append(threading.current_thread() is threading.main_thread())
+            return {'status': 'ready', 'version': 'map', 'coordinates': {}}
+        self.app.task_cloud = Mock(snapshot=Mock(side_effect=snapshot))
+
+    async def test_visitors_share_one_build_made_off_the_event_loop(self):
+        import asyncio
+        self.prepare()
+        results = await asyncio.gather(*(self.catalog('offset=0&view=cloud') for _ in range(5)))
+        self.assertEqual([(code, body['total']) for code, body in results], [(200, 1)] * 5)
+        self.assertEqual(self.app.past_runs.page.call_count, 1)
+        self.assertEqual(self.threads, [False])
+        await self.catalog('view=cloud')
+        self.assertEqual(self.app.past_runs.page.call_count, 1)
+        await self.catalog('view=cloud&robot_id=yam-1')  # A filtered view is never the shared copy.
+        self.assertEqual(self.app.past_runs.page.call_count, 2)
+
+    async def test_older_copy_is_served_while_one_refresh_runs(self):
+        self.prepare()
+        await self.catalog('view=cloud')
+        self.app._catalog_copy = (self.app._catalog_copy[0] - 60, self.app._catalog_copy[1])
+        self.app.past_runs.page.return_value = {'stale': False, 'runs': []}
+        self.assertEqual((await self.catalog('view=cloud'))[1]['total'], 1)
+        await self.app._catalog_build
+        self.assertEqual((await self.catalog('view=cloud'))[1]['total'], 0)
+        self.assertEqual(self.app.past_runs.page.call_count, 2)
+
+    async def test_a_new_assessment_discards_the_copy_and_failures_are_not_kept(self):
+        self.prepare()
+        await self.catalog('view=cloud')
+        self.app.forget_run_catalog()
+        self.app.past_runs.page.side_effect = OSError('archive')
+        self.assertEqual((await self.call('/api/run-catalog', query='view=cloud'))[0], 503)
+        self.app.past_runs.page.side_effect = None
+        self.assertEqual((await self.catalog('view=cloud'))[0], 200)

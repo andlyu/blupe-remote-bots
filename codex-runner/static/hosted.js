@@ -849,6 +849,20 @@ function createRunLaunchGuard() {
     } catch (error) { if (!controller.signal.aborted && generation === historyGeneration) $('pastRunsStatus').textContent = error.message; }
     finally { if (catalogController === controller) catalogController = null; if (generation === historyGeneration) { loading = false; $('morePastRuns').disabled = $('refreshPastRuns').disabled = false; } }
   }
+  // The run library is large. On first load let the session, cameras and prompt
+  // go first; the timeout keeps history available if the live view fails.
+  let liveViewReady = window.location?.hash === '#past-runs';
+  function loadAfterLiveView() {
+    if (liveViewReady) { load(true); return; }
+    $('pastRunsStatus').textContent = 'Loading past runs…';
+  }
+  function releaseHistory() {
+    if (liveViewReady) return;
+    liveViewReady = true;
+    load(true);
+  }
+  window.addEventListener('blupe-live-view-ready', releaseHistory);
+  setTimeout(releaseHistory, 6000);
   window.yamReplayHistory = {openRun, selectRun, setContextRun(run) {selectedRun=run;window.yamRunDataChat?.scopeChanged();}, refresh: () => load(true), dataScope(requested) {
     if (!historyRobot || requested === 'run' && (!selectedRun || libraryRobot() && selectedRun.robot_id !== libraryRobot())) return null;
     const libraryKind = historyView === 'cloud' && dataChatBoxSelected ? 'box' : 'filtered';
@@ -984,7 +998,7 @@ function createRunLaunchGuard() {
     }
 
     if (dialog.open) dialog.close();
-    load(true);
+    loadAfterLiveView();
   });
 })();
 (() => {
@@ -2914,7 +2928,9 @@ function createRunLaunchGuard() {
         : configuredStream;
       selectedCameras(session.cameras || ['left','top','right']);
       render(await api('/api/status'));
-      try { await refreshChat(); } catch (error) { $('chatStatus').textContent = 'Chat unavailable'; }
+      window.dispatchEvent(new Event('blupe-live-view-ready'));
+      // Chat history fills in on its own; it never delays status or cameras.
+      refreshChat().catch(() => { $('chatStatus').textContent = 'Chat unavailable'; });
       $('robotSelectorStatus').textContent = '';
       if (!pollingStarted) { pollingStarted = true; poll(); }
     } catch (error) { message(error.message, true); }

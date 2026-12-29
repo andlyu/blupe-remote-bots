@@ -286,6 +286,8 @@ class HostedRunner:
         from remote_yam.run_history import run_models
         archive_state = os.environ.get('YAM_RUN_NAMES_DATABASE')
         archive_cache = Path(archive_state).with_name('public-archive-catalog.json.gz') if archive_state else None
+        self._catalog_copy = self._catalog_build = None
+        self._catalog_generation = 0
         self.cloud_bootstrap = Path(archive_state).with_name('public-cloud-bootstrap.json') if archive_state else None
         self.past_runs = PastRuns(robot_id=None, model_reader=lambda: run_models(self.submission_log.path),
                                   cache_path=archive_cache)
@@ -553,6 +555,87 @@ class HostedRunner:
             if temp is not None:
                 temp.unlink(missing_ok=True)
 
+    def _build_run_catalog(self, query, offset, search, models, view):
+        """Read, merge, score and serialize off the event loop: thousands of rows
+        here used to hold up every other request, including page startup."""
+        from remote_yam.run_assessments import RunAssessments, score_models
+        from remote_yam.run_search import rank_runs
+        from remote_yam.task_cloud import task_key
+        # Index all known tasks together, regardless of request filters.
+        catalog = self.past_runs.page(metadata=True)
+        overlay = self.run_assessments.summaries()
+        all_rows = catalog['runs']
+        rows = [dict(r, assessment=overlay.get(r['episode_id'], RunAssessments.summary()))
+                for r in all_rows if (not query.get('robot_id') or r['robot_id'] == query['robot_id'][0])]
+        choices = sorted({r.get('model') or '__unrecorded__' for r in rows}, key=str.casefold)
+        if models:
+            rows = [r for r in rows if (r.get('model') or '__unrecorded__') in models]
+        score_groups = rows + [{'model': model} for model in models
+            if not any((r.get('model') or '__unrecorded__') == model for r in rows)]
+        if search:
+            rows = rank_runs(rows, search)
+        scores = score_models(rows, groups=score_groups)
+        cloud = None
+        if view == 'cloud':
+            self.task_cloud.schedule(all_rows)
+            cloud = self.task_cloud.snapshot(all_rows)
+            coordinates = cloud.pop('coordinates')
+            speeds = self.run_names.replay_speeds()
+            for r in rows:
+                r['task_id'] = task_key(r['prompt'])
+                r['xyz'] = coordinates.get(r['task_id'])
+                if r['episode_id'] in speeds:
+                    r['replay_speed'] = speeds[r['episode_id']]
+        limit = 10000 if view == 'cloud' else 12
+        selected = rows[:limit] if view == 'cloud' else rows[offset:offset+limit]
+        if view == 'table':
+            selected = self.past_runs.details_for(selected)
+            names = self.run_names.names()
+            outcomes = self.run_names.results()
+            speeds = self.run_names.replay_speeds()
+            from remote_yam.past_runs import merge_run_result
+            for row in selected:
+                row['runner_name'] = names.get(row['episode_id'], row.get('runner_name') or 'Name not recorded')
+                if row['episode_id'] in speeds:
+                    row['replay_speed'] = speeds[row['episode_id']]
+                merge_run_result(row, outcomes.get(row['episode_id'], {}))
+        result = {'runs': selected, 'models': choices, 'scores': scores, 'total': len(rows),
+                  'next_offset': offset+len(selected) if view == 'table' and offset+len(selected) < len(rows) else None,
+                  'stale': catalog.get('stale', False), 'cloud': cloud,
+                  'source': getattr(self.past_runs, 'source', 'public'),
+                  'display_limit': limit, 'sampled': view == 'cloud' and len(rows) > limit}
+        return result, json.dumps(result, allow_nan=False).encode()
+
+    async def _default_cloud_catalog(self):
+        """Share one unfiltered cloud build between visitors. A recent copy is
+        returned at once and refreshed behind the response."""
+        async def build():
+            generation = self._catalog_generation
+            result, body = await asyncio.to_thread(
+                self._build_run_catalog, {}, 0, '', [], 'cloud')
+            if generation == self._catalog_generation and not result['stale'] and result['cloud']['status'] == 'ready':
+                self._catalog_copy = (time.monotonic(), body)
+            if not result['stale']:
+                await asyncio.to_thread(self._save_cloud_bootstrap, result)
+            return body
+
+        copy = self._catalog_copy
+        age = time.monotonic() - copy[0] if copy else None
+        if copy and age < 15:
+            return copy[1]
+        if self._catalog_build is None or self._catalog_build.done():
+            self._catalog_build = asyncio.create_task(build())
+            # Retrieve a background failure; a waiting visitor still sees it.
+            self._catalog_build.add_done_callback(lambda task: task.cancelled() or task.exception())
+        if copy and age < 120:
+            return copy[1]
+        return await asyncio.shield(self._catalog_build)
+
+    def forget_run_catalog(self):
+        """A new assessment must show on the next load, never an older copy."""
+        self._catalog_generation += 1
+        self._catalog_copy = self._catalog_build = None
+
     async def http(self, scope, receive, send):
         path, method = scope["path"], scope["method"]
         headers = {k.decode("latin1").lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
@@ -648,9 +731,7 @@ class HostedRunner:
             await self.respond(send, 200, body, 'application/json')
             return
         if method == 'GET' and path == '/api/run-catalog':
-            from remote_yam.run_assessments import RunAssessments, score_models
-            from remote_yam.run_search import rank_runs, MAX_QUERY_LENGTH
-            from remote_yam.task_cloud import task_key
+            from remote_yam.run_search import MAX_QUERY_LENGTH
             try:
                 query = parse_qs(scope.get('query_string', b'').decode())
                 offset = int(query.get('offset', ['0'])[0])
@@ -664,54 +745,14 @@ class HostedRunner:
             except (ValueError, UnicodeError) as exc:
                 raise RequestError(400, str(exc) or 'Invalid catalog query') from None
             try:
-                # Index all known tasks together, regardless of request filters.
-                catalog = await asyncio.to_thread(self.past_runs.page, metadata=True)
-                overlay = await asyncio.to_thread(self.run_assessments.summaries)
-                all_rows = catalog['runs']
-                rows = [dict(r, assessment=overlay.get(r['episode_id'], RunAssessments.summary()))
-                        for r in all_rows if (not query.get('robot_id') or r['robot_id'] == query['robot_id'][0])]
-                choices = sorted({r.get('model') or '__unrecorded__' for r in rows}, key=str.casefold)
-                if models:
-                    rows = [r for r in rows if (r.get('model') or '__unrecorded__') in models]
-                score_groups = rows + [{'model': model} for model in models
-                    if not any((r.get('model') or '__unrecorded__') == model for r in rows)]
-                if search:
-                    rows = rank_runs(rows, search)
-                scores = score_models(rows, groups=score_groups)
-                cloud = None
-                if view == 'cloud':
-                    await asyncio.to_thread(self.task_cloud.schedule, all_rows)
-                    cloud = await asyncio.to_thread(self.task_cloud.snapshot, all_rows)
-                    coordinates = cloud.pop('coordinates')
-                    speeds = await asyncio.to_thread(self.run_names.replay_speeds)
-                    for r in rows:
-                        r['task_id'] = task_key(r['prompt'])
-                        r['xyz'] = coordinates.get(r['task_id'])
-                        if r['episode_id'] in speeds:
-                            r['replay_speed'] = speeds[r['episode_id']]
-                limit = 10000 if view == 'cloud' else 12
-                selected = rows[:limit] if view == 'cloud' else rows[offset:offset+limit]
-                if view == 'table':
-                    selected = await asyncio.to_thread(self.past_runs.details_for, selected)
-                    names = await asyncio.to_thread(self.run_names.names)
-                    outcomes = await asyncio.to_thread(self.run_names.results)
-                    speeds = await asyncio.to_thread(self.run_names.replay_speeds)
-                    from remote_yam.past_runs import merge_run_result
-                    for row in selected:
-                        row['runner_name'] = names.get(row['episode_id'], row.get('runner_name') or 'Name not recorded')
-                        if row['episode_id'] in speeds:
-                            row['replay_speed'] = speeds[row['episode_id']]
-                        merge_run_result(row, outcomes.get(row['episode_id'], {}))
-                result = {'runs': selected, 'models': choices, 'scores': scores, 'total': len(rows),
-                          'next_offset': offset+len(selected) if view == 'table' and offset+len(selected) < len(rows) else None,
-                          'stale': catalog.get('stale', False), 'cloud': cloud,
-                          'source': getattr(self.past_runs, 'source', 'public'),
-                          'display_limit': limit, 'sampled': view == 'cloud' and len(rows) > limit}
+                if view == 'cloud' and not (search or models or query.get('robot_id') or offset):
+                    body = await self._default_cloud_catalog()
+                else:
+                    _, body = await asyncio.to_thread(
+                        self._build_run_catalog, query, offset, search, models, view)
             except Exception:
                 raise RequestError(503, 'Run catalog is unavailable. Select Refresh to retry.') from None
-            await self.json(send, 200, result)
-            if view == 'cloud' and not (search or models or query.get('robot_id') or offset or result['stale']):
-                await asyncio.to_thread(self._save_cloud_bootstrap, result)
+            await self.respond(send, 200, body, 'application/json')
             return
         if method == 'GET' and path == '/api/run-comparisons':
             runs = await asyncio.to_thread(self.run_names.comparisons, self.robot_id)
@@ -885,6 +926,7 @@ class HostedRunner:
                             payload.get('vote'), visitor.assessment_session)
                     elif operation != 'read':
                         raise ValueError('Unknown assessment operation')
+                    if operation != 'read': self.forget_run_catalog()
                     result = await asyncio.to_thread(self.run_assessments.detail, eid,
                         visitor.assessment_session, self.assessment_user(visitor))
                 except PermissionError as exc:

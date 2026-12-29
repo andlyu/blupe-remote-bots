@@ -2,7 +2,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const full=fs.readFileSync(path.join(__dirname,'../../static/hosted.js'),'utf8');
 const start=full.lastIndexOf('(() => {',full.indexOf('const zeroSecondVideo'));
 const source=full.slice(start).split('\n})();')[0]+'\n})();';
-module.exports=function setup(initialSearch='',savedView=null,savedHighlight=null,stationLocal=true,hash=''){
+module.exports=function setup(initialSearch='',savedView=null,savedHighlight=null,stationLocal=true,hash='',liveReady=true){
   const nodes=new Map(),events={},requests=[],opened=[],storage=new Map(),cloudPreview={shows:[],warms:[],hides:0,warm(runs){this.warms.push(Array.from(runs,run=>run.episode_id))},show(...args){this.shows.push(args)},hide(){this.hides++}},cloud={rows:[],selected:null,setRuns(rows,id){this.rows=rows;this.selected=id},select(id){this.selected=id},clearPreview(){this.preview?.(null,null)},reset(){},zoom(){},step(){},open(){}};
   const timers=new Map();let timerId=0,visibilityObserver;
   class IntersectionObserver { constructor(cb){visibilityObserver=cb} observe(){} }
@@ -21,6 +21,8 @@ module.exports=function setup(initialSearch='',savedView=null,savedHighlight=nul
   vm.runInNewContext(source,{document,window,IntersectionObserver,AbortController,URLSearchParams,encodeURIComponent,renderStepMetricsChart(){},renderRunMetrics(){},
     localStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)},clearTimeout(id){timers.delete(id)},setTimeout(fn){timers.set(++timerId,fn);return timerId},
     fetch(url,options){return new Promise(resolve=>requests.push({url,options,resolve}))}});
+  // Most scenarios start after the session and cameras are up.
+  if(liveReady){events['blupe-live-view-ready']();timers.clear();}
   const answer=(request,runs=[],next_offset=null,total=runs.length,stale=false,models=[])=>request.resolve({ok:true,json:async()=>({runs,next_offset,total,stale,models,scores:[],cloud:{status:'ready',version:'fixed-v1'}})});
   const search=query=>{nodes.get('pastRunsQuery').value=query;nodes.get('pastRunsSearch').emit('submit',{preventDefault(){}})};
   const choose=(...values)=>{const select=nodes.get('pastRunsModel');for(const row of select.children)row.children[0].checked=values.includes(row.children[0].value);select.emit('change')};
