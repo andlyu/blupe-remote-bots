@@ -225,8 +225,10 @@ def test_real_camera_tick_encoding_identity_and_freshness(tmp_path):
     provider._prompt = 'move'
     tick = provider._capture_tick()
     assert set(tick['frames']) == {'video.overhead', 'video.wrist_l', 'video.wrist_r'}
-    with Image.open(io.BytesIO(base64.b64decode(tick['frames']['video.overhead']))) as image:
-        assert image.size == (320, 176)
+    # DreamAPI refuses an overhead frame smaller than 640x360.
+    for role, size in {'overhead': (640, 360), 'wrist_l': (320, 176), 'wrist_r': (320, 176)}.items():
+        with Image.open(io.BytesIO(base64.b64decode(tick['frames']['video.' + role]))) as image:
+            assert image.size == size
     provider.observation_source = lambda: dict(observation(), jetson_id='another-robot')
     with pytest.raises(ValueError, match='identity'): provider._capture_tick()
     provider.observation_source = lambda: dict(observation(), observed_at=time.time() - 20)
@@ -1013,3 +1015,21 @@ class DreamClient:
     if not fail:
         assert [r['session_id'] for r in predictions]==[None,'same-model-session','same-model-session',None]
         assert [r['frames'] for r in predictions]==[['1'],['1','2'],['1','2','3'],['4']]
+
+
+def test_refusal_text_is_kept_locally_and_never_returned(tmp_path, monkeypatch):
+    monkeypatch.setenv('DREAM_WORK_DIR', str(tmp_path))
+    from remote_yam.dream_worker import error_response, record_refusal
+
+    class DreamBadRequest(Exception):
+        code, reason = 'DA-4000', 'malformed'
+
+    error = DreamBadRequest('the head camera frame is 320x176')
+    record_refusal(error, tmp_path)
+    record_refusal(RuntimeError('other'), tmp_path)
+    path = tmp_path / 'provider-refusals.jsonl'
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [(row['reason'], row['message']) for row in rows] == [('malformed', str(error))]
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert str(error) not in json.dumps(error_response(error, phase='predict'))
+    record_refusal(error, tmp_path / 'missing')

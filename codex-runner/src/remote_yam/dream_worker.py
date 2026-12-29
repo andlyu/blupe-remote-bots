@@ -10,6 +10,7 @@ import re
 import select
 import signal
 import sys
+import time
 
 os.environ['DREAM_LOG'] = 'off'
 os.environ.setdefault('LOGURU_LEVEL', 'WARNING')
@@ -97,6 +98,20 @@ def error_response(error, *, phase=None, timing=None):
         if safe:
             response['timing'] = safe
     return response
+
+
+def record_refusal(error, directory):
+    """Keep DreamAPI's own refusal text on this machine; replies stay sanitized."""
+    if type(error).__name__ != 'DreamBadRequest':
+        return
+    try:
+        path = Path(directory)/'provider-refusals.jsonl'
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, 'a') as stream:
+            stream.write(json.dumps(dict(timestamp=time.time(), code=getattr(error, 'code', None),
+                reason=getattr(error, 'reason', None), message=str(error)[:1000]), default=str)+'\n')
+    except OSError:
+        pass  # Diagnostics never change how the refusal itself is handled.
 
 
 def protocol_trace(error):
@@ -372,6 +387,7 @@ def main():
                 result = handle(command, spans)
                 response = {'ok': True, 'result': result}
             except Exception as error:
+                record_refusal(error, os.environ['DREAM_WORK_DIR'])
                 response = error_response(error, phase=phase,
                                           timing=client.last_timing if request_started else None)
             response['stage_timings'] = startup_spans + spans
