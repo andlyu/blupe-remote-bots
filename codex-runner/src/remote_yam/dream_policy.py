@@ -18,6 +18,9 @@ from .latency_spans import journal_span
 MODELS = {'dream': ('dreamlabs/dream-1-beta', 'Dream-1 beta'),
           'dream_flash': ('dreamlabs/dream-1-beta-flash', 'Dream-1 beta Flash')}
 CAMERAS = {'top': 'overhead', 'left': 'wrist_l', 'right': 'wrist_r'}
+# DreamAPI refuses an overhead frame under 640x360 (DA-4000 malformed) since
+# December 29, 2026: its planner reads it. The policy itself still uses 320x176.
+FRAME_SIZES = {'top': (640, 360), 'left': (320, 176), 'right': (320, 176)}
 OBSERVATION_RECOVERY_S = 5.
 
 
@@ -480,7 +483,7 @@ class DreamAdapter:
             output = io.BytesIO()
             try:
                 with Image.open(io.BytesIO(frame.jpeg)) as image:
-                    image.convert('RGB').resize((320, 176), Image.Resampling.LANCZOS).save(output, format='JPEG', quality=85)
+                    image.convert('RGB').resize(FRAME_SIZES[frame.name], Image.Resampling.LANCZOS).save(output, format='JPEG', quality=85)
             except Exception as error:
                 raise DreamObservationError('Dream ' + frame.name + ' camera image decoding failed ('
                     + type(error).__name__ + ')', field='camera_' + frame.name) from None

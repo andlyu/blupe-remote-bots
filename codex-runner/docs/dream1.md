@@ -185,7 +185,8 @@ the run is active, including during trajectory playback and inference. It keeps
 the most recent nine actual camera ticks. Captures that take longer reduce the
 achieved rate; frames are never duplicated to manufacture history. Capture
 timestamps use the collector's monotonic clock. Overhead, left-wrist and
-right-wrist views are resized to 320x176 JPEG quality 85. Joint state is converted
+right-wrist views are resized to JPEG quality 85: 640x360 overhead (the DreamAPI
+minimum) and 320x176 for each wrist. Joint state is converted
 from degrees to radians and grippers retain their closed=0/open=1 convention.
 Finite predicted grippers are clipped to [0, 1], matching the official SDK robot
 adapter; its chunk smoothing can slightly overshoot the open/closed endpoints.
